@@ -11,12 +11,17 @@ const IMAGE_HOSTS = [
   "www.ksp.or.th",
 ];
 
-const apiOrigins = [
-  process.env.NEXT_PUBLIC_API_URL,
-  "https://pingkhana-api.onrender.com",
-  "http://localhost:8100",
-  "http://127.0.0.1:8100",
-].filter((v): v is string => Boolean(v));
+const apiOrigins = Array.from(
+  new Set(
+    [
+      process.env.NEXT_PUBLIC_API_URL,
+      "https://pingkhana-api.onrender.com",
+      ...(process.env.NODE_ENV !== "production"
+        ? ["http://localhost:8100", "http://127.0.0.1:8100"]
+        : []),
+    ].filter((v): v is string => Boolean(v)),
+  ),
+);
 
 const CSP = [
   "default-src 'self'",

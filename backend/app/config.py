@@ -19,11 +19,19 @@ def asyncpg_url(url: str) -> str:
     if scheme in ("postgres", "postgresql"):
         scheme = "postgresql+asyncpg"
     query = []
+    has_ssl = False
     for key, value in parse_qsl(parts.query):
         if key == "sslmode":
             query.append(("ssl", value))
+            has_ssl = True
+        elif key == "ssl":
+            query.append((key, value))
+            has_ssl = True
         elif key != "channel_binding":
             query.append((key, value))
+    host = (parts.hostname or "").lower()
+    if not has_ssl and host.endswith((".supabase.com", ".supabase.co")):
+        query.append(("ssl", "require"))
     return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
