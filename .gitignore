@@ -28,7 +28,6 @@ next-env.d.ts
 client_secret*.json
 
 # Local AI agent notes, handoffs, and scratch outputs (kept locally, excluded from public repo)
-CLAUDE.md
 CLAUDE_DESIGN_GUIDE.md
 HANDOFF.md
 NEXT_SESSION.md
