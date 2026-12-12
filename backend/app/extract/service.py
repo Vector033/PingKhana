@@ -12,11 +12,14 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.collector.discover import DiscoveryError, ensure_public
+from app.collector.fetcher import MAX_REDIRECTS, REDIRECT_CODES
 from app.config import BANGKOK, get_settings
 from app.extract import gatekeeper, rules
 from app.extract.gemini import RETRY_STATUS, GeminiExtractor
@@ -95,18 +98,27 @@ async def _fetch(
     if not url:
         return None
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as c:
-            async with c.stream("GET", url, headers={"User-Agent": get_settings().user_agent}) as r:
-                mime = r.headers.get("content-type", "").split(";")[0].strip().lower()
-                if r.status_code != 200 or mime not in types:
-                    return None
-                data = b""
-                async for chunk in r.aiter_bytes():
-                    data += chunk
-                    if len(data) > max_bytes:
+        current = url
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as c:
+            for _ in range(MAX_REDIRECTS + 1):
+                await ensure_public(current)
+                async with c.stream(
+                    "GET", current, headers={"User-Agent": get_settings().user_agent}
+                ) as r:
+                    if r.status_code in REDIRECT_CODES and (loc := r.headers.get("location")):
+                        current = urljoin(current, loc)
+                        continue
+                    mime = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                    if r.status_code != 200 or mime not in types:
                         return None
-                return data, mime
-    except httpx.HTTPError as e:
+                    data = b""
+                    async for chunk in r.aiter_bytes():
+                        data += chunk
+                        if len(data) > max_bytes:
+                            return None
+                    return data, mime
+            return None
+    except (httpx.HTTPError, DiscoveryError) as e:
         log.info("file %s not fetched: %r", url, e)
         return None
 

@@ -130,6 +130,16 @@ body {
   h3 {
     line-height: 1.3;
   }
+  a,
+  button,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  a {
+    text-decoration-skip-ink: auto;
+    text-underline-offset: 4px;
+  }
 }
 
 :focus-visible {
@@ -300,6 +310,32 @@ body {
   }
 }
 
+@keyframes modalSpring {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
 /* Cards appear one after another, like pings landing on the feed. Delay comes from --i. */
 .animate-card-enter {
   animation: cardEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -319,10 +355,29 @@ body {
   animation: livePing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-.bell-trigger:hover .bell,
+@media (hover: hover) {
+  .bell-trigger:hover .bell {
+    animation: bellRing 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    transform-origin: 50% 10%;
+  }
+}
+
 .bell-trigger:focus-visible .bell {
   animation: bellRing 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
   transform-origin: 50% 10%;
+}
+
+.modal-spring[open] {
+  animation: modalSpring 0.24s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.animate-shake {
+  animation: shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.touch-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ---------- Quick preview drawer (native <dialog>) ---------- */
@@ -385,6 +440,8 @@ body {
   .live-dot::after,
   .drawer[open],
   .drawer::backdrop,
+  .modal-spring[open],
+  .animate-shake,
   .bell-trigger:hover .bell,
   .bell-trigger:focus-visible .bell {
     animation: none;

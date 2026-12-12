@@ -4,6 +4,17 @@ export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://pingkhana.vercel.app"
 ).replace(/\/$/, "");
 
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export const pageUrl = (id: number) => `${SITE_URL}/a/${id}`;
 
 /** LINE's official share link: opens the share sheet to friends, groups or the timeline. */
@@ -21,11 +32,12 @@ function nextDay(iso: string): string {
 /** Google Calendar "add event" link: an all-day event on the closing date. */
 export function googleCalendarUrl(a: Announcement): string | null {
   if (!a.deadline) return null;
+  const safeUrl = safeHttpUrl(a.url) ?? pageUrl(a.id);
   const q = new URLSearchParams({
     action: "TEMPLATE",
     text: `ปิดรับ: ${a.title}`.slice(0, 200),
     dates: `${ymd(a.deadline)}/${ymd(nextDay(a.deadline))}`,
-    details: `${a.url}\n\nจาก PingKhana (${pageUrl(a.id)}) — ไม่ใช่ช่องทางทางการ ตรวจรายละเอียดที่ประกาศต้นทาง`,
+    details: `${safeUrl}\n\nจาก PingKhana (${pageUrl(a.id)}) — ไม่ใช่ช่องทางทางการ ตรวจรายละเอียดที่ประกาศต้นทาง`,
   });
   return `https://calendar.google.com/calendar/render?${q}`;
 }
@@ -61,6 +73,7 @@ function fold(line: string): string {
 export function icsFor(a: Announcement, now = new Date()): string {
   if (!a.deadline) throw new Error("no deadline");
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const cleanUrl = (safeHttpUrl(a.url) ?? pageUrl(a.id)).replace(/[\r\n]/g, "");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -73,8 +86,8 @@ export function icsFor(a: Announcement, now = new Date()): string {
     `DTSTART;VALUE=DATE:${ymd(a.deadline)}`,
     `DTEND;VALUE=DATE:${ymd(nextDay(a.deadline))}`,
     `SUMMARY:${icsEscape(`ปิดรับ: ${a.title}`)}`,
-    `DESCRIPTION:${icsEscape(`${a.url}\n\nจาก PingKhana — ไม่ใช่ช่องทางทางการ ตรวจรายละเอียดที่ประกาศต้นทาง`)}`,
-    `URL:${a.url}`,
+    `DESCRIPTION:${icsEscape(`${cleanUrl}\n\nจาก PingKhana — ไม่ใช่ช่องทางทางการ ตรวจรายละเอียดที่ประกาศต้นทาง`)}`,
+    `URL:${cleanUrl}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     "DESCRIPTION:อีก 3 วันปิดรับ",

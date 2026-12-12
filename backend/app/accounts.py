@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,11 +27,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import BANGKOK, get_settings
 from app.db import get_session
 from app.models import Account, Source, User
+from app.ratelimit import RateLimiter, client_ip
 
 router = APIRouter()
 Session = Annotated[AsyncSession, Depends(get_session)]
 SESSION_DAYS = 30
 LINK_MINUTES = 10
+
+_auth_limiter = RateLimiter(20, 900, "ล็อกอินบ่อยเกินไป รอสักพักแล้วลองใหม่")
+_code_limiter = RateLimiter(15, 900, "ขอรหัสผูกบัญชีบ่อยเกินไป รอสักพักแล้วลองใหม่")
+_link_attempts = RateLimiter(5, 600, "กรอกรหัสผิดหลายครั้ง กรุณารอ 10 นาที")
 
 
 def _b64(data: bytes) -> str:
@@ -42,14 +47,22 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def make_session(account_id: int, secret: str, now: float | None = None) -> str:
-    body = {"a": account_id, "exp": int((now or time.time()) + SESSION_DAYS * 86400)}
+def make_session(
+    account_id: int, secret: str, session_version: int = 1, now: float | None = None
+) -> str:
+    body = {
+        "a": account_id,
+        "v": session_version,
+        "exp": int((now or time.time()) + SESSION_DAYS * 86400),
+    }
     payload = _b64(json.dumps(body).encode())
     sig = _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{sig}"
 
 
-def read_session(token: str, secret: str, now: float | None = None) -> int | None:
+def read_session_versioned(
+    token: str, secret: str, now: float | None = None
+) -> tuple[int, int] | None:
     try:
         payload, sig = token.split(".")
         good = _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
@@ -58,16 +71,27 @@ def read_session(token: str, secret: str, now: float | None = None) -> int | Non
         body = json.loads(_unb64(payload))
         if body["exp"] < (now or time.time()):
             return None
-        return int(body["a"])
+        return int(body["a"]), int(body.get("v", 1))
     except (ValueError, KeyError, json.JSONDecodeError):
         return None
+
+
+def read_session(token: str, secret: str, now: float | None = None) -> int | None:
+    res = read_session_versioned(token, secret, now=now)
+    return res[0] if res is not None else None
 
 
 def _enabled() -> tuple[str, str]:
     s = get_settings()
     if not (s.google_client_id and s.session_secret):
         raise HTTPException(503, "sign-in is not set up")
+    if s.app_env == "production" and len(s.session_secret) < 32:
+        raise HTTPException(503, "session secret is too short")
     return s.google_client_id, s.session_secret
+
+
+def _is_verified_email(info: dict) -> bool:
+    return info.get("email_verified") in (True, "true")
 
 
 async def verify_google(credential: str, client_id: str) -> dict:
@@ -83,6 +107,8 @@ async def verify_google(credential: str, client_id: str) -> dict:
         "https://accounts.google.com",
     ):
         raise HTTPException(401, "token is not for this site")
+    if not _is_verified_email(info):
+        raise HTTPException(401, "Google email is not verified")
     return info
 
 
@@ -102,6 +128,8 @@ async def verify_google_access_token(token: str, client_id: str) -> dict:
             headers={"Authorization": f"Bearer {token}"},
         )
     profile = u.json() if u.status_code == 200 else {}
+    if not (_is_verified_email(profile) or _is_verified_email(info)):
+        raise HTTPException(401, "Google email is not verified")
     return {
         "sub": info["sub"],
         "email": profile.get("email") or info.get("email", ""),
@@ -114,9 +142,9 @@ async def current_account(
 ) -> Account:
     _, secret = _enabled()
     token = (authorization or "").removeprefix("Bearer ").strip()
-    account_id = read_session(token, secret) if token else None
-    account = await session.get(Account, account_id) if account_id else None
-    if account is None:
+    parsed = read_session_versioned(token, secret) if token else None
+    account = await session.get(Account, parsed[0]) if parsed else None
+    if account is None or parsed is None or account.session_version != parsed[1]:
         raise HTTPException(401, "sign in again")
     return account
 
@@ -149,7 +177,8 @@ class GoogleIn(BaseModel):
 
 
 @router.post("/api/auth/google")
-async def sign_in(body: GoogleIn, session: Session) -> dict:
+async def sign_in(body: GoogleIn, request: Request, session: Session) -> dict:
+    _auth_limiter.check(client_ip(request))
     client_id, secret = _enabled()
     if body.access_token:
         info = await verify_google_access_token(body.access_token, client_id)
@@ -164,7 +193,16 @@ async def sign_in(body: GoogleIn, session: Session) -> dict:
     account.email = info.get("email", account.email)
     account.name = info.get("name")
     await session.commit()
-    return {"token": make_session(account.id, secret), "account": _out(account)}
+    return {
+        "token": make_session(account.id, secret, account.session_version),
+        "account": _out(account),
+    }
+
+
+@router.post("/api/auth/logout", status_code=204)
+async def sign_out(account: Me, session: Session) -> None:
+    account.session_version += 1
+    await session.commit()
 
 
 @router.get("/api/me", response_model=AccountOut)
@@ -201,8 +239,9 @@ async def save_follow(body: FollowIn, account: Me, session: Session) -> AccountO
 
 
 @router.post("/api/me/line-code")
-async def line_code(account: Me, session: Session) -> dict:
+async def line_code(account: Me, request: Request, session: Session) -> dict:
     """A 6-digit code to type in the LINE chat ("ผูก 123456") to link this account."""
+    _code_limiter.check(client_ip(request))
     account.link_code = f"{secrets.randbelow(1_000_000):06d}"
     account.link_code_expires = datetime.now(tz=BANGKOK) + timedelta(minutes=LINK_MINUTES)
     await session.commit()
@@ -217,9 +256,24 @@ async def delete_me(account: Me, session: Session) -> None:
 
 async def link_line_user(session: AsyncSession, user: User, code: str, now: datetime) -> bool:
     """Called by the bot for "ผูก <code>": attach this LINE user to the waiting account."""
+    if _link_attempts.hit_count(user.line_user_id) >= 5:
+        return False
     account = await session.scalar(select(Account).where(Account.link_code == code))
     if account is None or account.link_code_expires is None or account.link_code_expires < now:
+        _link_attempts.record(user.line_user_id)
         return False
+    if account.line_user_id and account.line_user_id != user.line_user_id:
+        _link_attempts.record(user.line_user_id)
+        return False
+    already = await session.scalar(
+        select(Account.id).where(
+            Account.line_user_id == user.line_user_id, Account.id != account.id
+        )
+    )
+    if already is not None:
+        _link_attempts.record(user.line_user_id)
+        return False
+    _link_attempts.clear(user.line_user_id)
     account.line_user_id = user.line_user_id
     account.link_code = None
     account.link_code_expires = None

@@ -1,4 +1,5 @@
-import { cacheLife } from "next/cache";
+import { list } from "@vercel/blob";
+import { cacheLife, cacheTag } from "next/cache";
 
 export type Category =
   "scholarship" | "internship" | "job" | "activity" | "general";
@@ -91,22 +92,50 @@ export type Stats = {
   }[];
 };
 
+export type SnapshotData = {
+  generated_at: string;
+  open: Page;
+  closing: Page;
+  news: Page;
+  meta: Meta;
+  stats: Stats;
+  tags: { tag: string; count: number }[];
+  stale: true;
+};
+
 export const API_URL =
   process.env.API_URL ??
   process.env.NEXT_PUBLIC_API_URL ??
   "http://localhost:8100";
 
+const API_CACHE = { stale: 300, revalidate: 1800, expire: 86400 } as const;
+const RETRY_STATUS = new Set([502, 503, 504]);
+
+async function fetchWithRetry(url: string): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (attempt === 0 && RETRY_STATUS.has(res.status)) continue;
+      return res;
+    } catch (err) {
+      if (attempt === 1) throw err;
+    }
+  }
+  throw new Error(`API retry exhausted for ${url}`);
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`);
+  const res = await fetchWithRetry(`${API_URL}${path}`);
   if (!res.ok) throw new Error(`API ${res.status} for ${path}`);
   return res.json() as Promise<T>;
 }
 
-// Announcements change at most once an hour (the collector's interval), so a few minutes of
-// caching costs nothing in freshness and keeps the API quiet.
+// Announcements change at most once an hour (the collector's interval), so caching up to
+// 30m (24h expire) and revalidating via tag keeps pages fast even if the API sleeps.
 export async function getAnnouncements(query: string): Promise<Page> {
   "use cache";
-  cacheLife("minutes");
+  cacheLife(API_CACHE);
+  cacheTag("announcements");
   return get<Page>(`/api/announcements?${query}`);
 }
 
@@ -114,8 +143,9 @@ export async function getAnnouncement(
   id: string,
 ): Promise<Announcement | null> {
   "use cache";
-  cacheLife("minutes");
-  const res = await fetch(
+  cacheLife(API_CACHE);
+  cacheTag("announcements");
+  const res = await fetchWithRetry(
     `${API_URL}/api/announcements/${encodeURIComponent(id)}`,
   );
   if (res.status === 404 || res.status === 422) return null;
@@ -125,18 +155,49 @@ export async function getAnnouncement(
 
 export async function getMeta(): Promise<Meta> {
   "use cache";
-  cacheLife("hours");
+  cacheLife(API_CACHE);
+  cacheTag("announcements");
   return get<Meta>("/api/meta");
 }
 
 export async function getStats(): Promise<Stats> {
   "use cache";
-  cacheLife("minutes");
+  cacheLife(API_CACHE);
+  cacheTag("announcements");
   return get<Stats>("/api/stats");
 }
 
 export async function getTags(): Promise<{ tag: string; count: number }[]> {
   "use cache";
-  cacheLife("minutes");
+  cacheLife(API_CACHE);
+  cacheTag("announcements");
   return get<{ tag: string; count: number }[]>("/api/tags?limit=40");
+}
+
+async function resolveSnapshotUrl(): Promise<string | null> {
+  if (process.env.SNAPSHOT_BLOB_URL) return process.env.SNAPSHOT_BLOB_URL;
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  const { blobs } = await list({ prefix: "snapshot/latest.json", limit: 1 });
+  return (
+    blobs.find((b) => b.pathname === "snapshot/latest.json")?.url ??
+    blobs[0]?.url ??
+    null
+  );
+}
+
+export async function getSnapshotFallback(): Promise<SnapshotData | null> {
+  "use cache";
+  cacheLife({ stale: 60, revalidate: 300, expire: 86400 });
+  cacheTag("announcements");
+  try {
+    const url = await resolveSnapshotUrl();
+    if (!url) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Omit<SnapshotData, "stale">;
+    if (!data?.open?.items || !data?.meta || !data?.stats) return null;
+    return { ...data, stale: true };
+  } catch {
+    return null;
+  }
 }

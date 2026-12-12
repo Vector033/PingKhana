@@ -17,6 +17,7 @@ import { Thumb } from "@/components/Thumb";
 import { getAnnouncement, getMeta } from "@/lib/api";
 import { getFollowed } from "@/lib/follow";
 import { thDate, tidyWrap, todayBangkok } from "@/lib/format";
+import { safeHttpUrl } from "@/lib/share";
 
 export async function generateMetadata({
   params,
@@ -161,14 +162,16 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
             />
           </div>
         )}
-        <a
-          href={a.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-3 flex min-h-12 w-full shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface px-5 font-medium whitespace-nowrap hover:border-brand hover:text-brand sm:mt-0 sm:inline-flex sm:w-auto"
-        >
-          เปิดประกาศต้นทาง ↗
-        </a>
+        {safeHttpUrl(a.url) && (
+          <a
+            href={safeHttpUrl(a.url)!}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 flex min-h-12 w-full shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface px-5 font-medium whitespace-nowrap hover:border-brand hover:text-brand sm:mt-0 sm:inline-flex sm:w-auto"
+          >
+            เปิดประกาศต้นทาง ↗
+          </a>
+        )}
       </div>
       <div className="mt-3">
         <ShareRow a={a} today={today} />
@@ -179,19 +182,21 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       {a.also_on && (
         <p className="mt-4 text-sm text-pretty text-muted">
           ประกาศนี้ลงในเว็บอื่นด้วย:{" "}
-          {a.also_on.map((o, i) => (
-            <span key={o.url}>
-              {i > 0 && ", "}
-              <a
-                href={o.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-fg underline underline-offset-2 hover:text-brand"
-              >
-                {o.source_name}
-              </a>
-            </span>
-          ))}
+          {a.also_on
+            .filter((o) => safeHttpUrl(o.url))
+            .map((o, i) => (
+              <span key={o.url}>
+                {i > 0 && ", "}
+                <a
+                  href={safeHttpUrl(o.url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-fg underline underline-offset-2 hover:text-brand"
+                >
+                  {o.source_name}
+                </a>
+              </span>
+            ))}
         </p>
       )}
     </article>

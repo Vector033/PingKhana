@@ -37,9 +37,13 @@ function readCookie(name: string): string {
 
 const YEAR = 60 * 60 * 24 * 365;
 function writeCookie(name: string, value: string) {
+  const secure =
+    typeof location !== "undefined" && location.protocol === "https:"
+      ? "; Secure"
+      : "";
   document.cookie = value
-    ? `${name}=${encodeURIComponent(value)}; Max-Age=${YEAR}; Path=/; SameSite=Lax`
-    : `${name}=; Max-Age=0; Path=/`;
+    ? `${name}=${encodeURIComponent(value)}; Max-Age=${YEAR}; Path=/; SameSite=Lax${secure}`
+    : `${name}=; Max-Age=0; Path=/${secure}`;
 }
 
 /** What this browser follows (the cookies the server filters by). */

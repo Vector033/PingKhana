@@ -13,6 +13,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.collector.discover import DiscoveryError, ensure_public
 from app.collector.fetcher import PoliteFetcher, RobotsDisallowed
 from app.collector.parsers import Detail, ParseError, content_hash, parse_detail, parse_list
 from app.collector.sources import SourceConfig, load_sources
@@ -207,8 +208,8 @@ async def collect_source(
         result.status = "http_error"
         run.http_status = e.response.status_code
         result.errors.append(str(e))
-    except (httpx.HTTPError, ValueError) as e:
-        # ValueError: a link the fetcher cannot use. Fail this source, not the whole run.
+    except (httpx.HTTPError, ValueError, DiscoveryError) as e:
+        # ValueError/DiscoveryError: a link the fetcher cannot use. Fail this source, not the whole run.
         result.status = "error"
         result.errors.append(repr(e))
 
@@ -232,7 +233,7 @@ async def collect_all(
     await sync_sources(session, yaml_configs)
     configs = [c for c in yaml_configs if c.enabled] + await user_source_configs(session)
     own = fetcher is None
-    fetcher = fetcher or PoliteFetcher(get_settings().user_agent)
+    fetcher = fetcher or PoliteFetcher(get_settings().user_agent, validate_url=ensure_public)
     try:
         now = datetime.now(tz=BANGKOK)
         return [await collect_source(session, c, fetcher, now, force) for c in configs]

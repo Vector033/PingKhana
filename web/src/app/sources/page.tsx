@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { getStats } from "@/lib/api";
+import { safeHttpUrl } from "@/lib/share";
 
 export const metadata: Metadata = { title: "แหล่งข้อมูลและวิธีทำงาน" };
 
@@ -129,14 +130,18 @@ async function SourceTable() {
             {stats.sources.map((s) => (
               <tr key={s.id} className="border-b border-line last:border-0">
                 <td className="min-w-[13rem] px-4 py-2 text-pretty">
-                  <a
-                    href={s.url}
-                    className="hover:text-brand hover:underline"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {s.name}
-                  </a>
+                  {safeHttpUrl(s.url) ? (
+                    <a
+                      href={safeHttpUrl(s.url)!}
+                      className="hover:text-brand hover:underline"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {s.name}
+                    </a>
+                  ) : (
+                    <span>{s.name}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2 whitespace-nowrap text-muted">
                   {s.pack ?? "—"}

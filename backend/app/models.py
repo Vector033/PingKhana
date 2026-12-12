@@ -208,4 +208,5 @@ class Account(Base):
     line_user_id: Mapped[str | None] = mapped_column(String(64))
     link_code: Mapped[str | None] = mapped_column(String(6), index=True)
     link_code_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

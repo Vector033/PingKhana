@@ -117,14 +117,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="border-t border-line">
           <div className="mx-auto max-w-6xl px-4 py-6 text-xs leading-relaxed text-muted">
             <p className="text-balance">{DISCLAIMER}</p>
-            <p className="mt-1 text-pretty">
-              โปรเจกต์นักศึกษา · โค้ด{" "}
-              <a
-                className="whitespace-nowrap underline underline-offset-2 hover:text-fg"
-                href="https://github.com/Vector033/PingKhana"
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-pretty">
+              <span>
+                โปรเจกต์นักศึกษา · โค้ด{" "}
+                <a
+                  className="whitespace-nowrap underline underline-offset-2 hover:text-fg"
+                  href="https://github.com/Vector033/PingKhana"
+                >
+                  github.com/Vector033/PingKhana
+                </a>
+              </span>
+              <Link
+                href="/privacy"
+                className="inline-flex min-h-11 items-center whitespace-nowrap underline underline-offset-4 hover:text-fg sm:min-h-0"
               >
-                github.com/Vector033/PingKhana
-              </a>
+                นโยบายความเป็นส่วนตัวและ AI
+              </Link>
             </p>
           </div>
         </footer>

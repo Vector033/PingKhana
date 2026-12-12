@@ -1,12 +1,11 @@
 name: Collect and notify
 
-# Calls the deployed API's job endpoint once an hour. The API itself refuses to fetch a source
-# more often than MIN_FETCH_INTERVAL_MINUTES, so a manual extra run cannot hammer the sites.
+# Backup run twice daily (09:17 and 17:17 ICT); hourly runs are handled by cron-job.org.
 # Needs repository variable API_URL and secret JOBS_TOKEN; does nothing until they exist.
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 2,10 * * *"
   workflow_dispatch:
 
 jobs:

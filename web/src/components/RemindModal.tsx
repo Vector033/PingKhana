@@ -115,7 +115,7 @@ export function RemindTrigger({
           e.stopPropagation();
           if (e.target === e.currentTarget) closeModal();
         }}
-        className="m-auto w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-card backdrop:bg-[var(--scrim)] backdrop:backdrop-blur-sm open:flex"
+        className="modal-spring m-auto w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-card backdrop:bg-[var(--scrim)] backdrop:backdrop-blur-sm open:flex"
       >
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>

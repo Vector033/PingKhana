@@ -227,7 +227,7 @@ export function SettingsForm() {
             onChange={(e) =>
               update({ year: e.target.value ? Number(e.target.value) : null })
             }
-            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2"
+            className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base md:text-sm"
           >
             <option value="">ไม่ระบุ</option>
             {meta.years.map((y) => (
@@ -242,7 +242,7 @@ export function SettingsForm() {
           <select
             value={prefs.major ?? ""}
             onChange={(e) => update({ major: e.target.value || null })}
-            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2"
+            className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base md:text-sm"
           >
             <option value="">ไม่ระบุ</option>
             {meta.majors.map((m) => (

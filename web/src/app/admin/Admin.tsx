@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { safeHttpUrl } from "@/lib/share";
 import { ModerationQueue } from "./ModerationQueue";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8100";
-const KEY = "pk.adminToken";
 
 type Overview = {
   pending_sources: number;
@@ -54,84 +52,99 @@ const fmt = (iso: string | null) =>
     : "—";
 
 export function Admin() {
-  const [token, setToken] = useState<string | null>(null);
+  const [authed, setAuthed] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [sources, setSources] = useState<Src[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (t: string) => {
-    const h = { Authorization: `Bearer ${t}` };
+  const load = useCallback(async () => {
     let o: Response, s: Response;
     try {
       [o, s] = await Promise.all([
-        fetch(`${API}/api/admin/overview`, { headers: h }),
-        fetch(`${API}/api/admin/sources`, { headers: h }),
+        fetch("/api/admin/overview", { credentials: "same-origin" }),
+        fetch("/api/admin/sources", { credentials: "same-origin" }),
       ]);
     } catch {
       setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง");
       return;
     }
     if (o.status === 401 || s.status === 401) {
-      setError("รหัสไม่ถูกต้อง");
-      setToken(null);
-      try {
-        sessionStorage.removeItem(KEY);
-      } catch {}
+      setAuthed(false);
+      return;
+    }
+    if (!o.ok || !s.ok) {
+      setError("โหลดข้อมูลแอดมินไม่สำเร็จ ลองใหม่อีกครั้ง");
       return;
     }
     setError(null);
+    setAuthed(true);
     setOverview(await o.json());
     setSources(await s.json());
   }, []);
 
-  // The admin token lives only for this browser tab; restore it after the first paint.
   useEffect(() => {
-    let saved: string | null = null;
-    try {
-      saved = sessionStorage.getItem(KEY);
-    } catch {}
-    if (saved) {
-      const t = saved;
-      queueMicrotask(() => {
-        setToken(t);
-        void load(t);
-      });
-    }
+    queueMicrotask(() => void load());
   }, [load]);
+
+  async function login(token: string) {
+    setError(null);
+    let r: Response;
+    try {
+      r = await fetch("/api/admin/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+    } catch {
+      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง");
+      return;
+    }
+    if (!r.ok) {
+      const body = (await r.json().catch(() => ({}))) as { error?: string };
+      setError(body.error ?? "รหัสไม่ถูกต้อง");
+      return;
+    }
+    setDraft("");
+    await load();
+  }
+
+  async function logout() {
+    await fetch("/api/admin/session", {
+      method: "DELETE",
+      credentials: "same-origin",
+    }).catch(() => {});
+    setAuthed(false);
+    setOverview(null);
+    setSources([]);
+  }
 
   async function decide(
     id: string,
     action: "approve" | "reject",
     pack?: string,
   ) {
-    if (!token) return;
-    await fetch(`${API}/api/admin/sources/${id}/${action}`, {
+    await fetch(`/api/admin/sources/${encodeURIComponent(id)}/${action}`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pack ? { pack } : {}),
     });
-    await load(token);
+    await load();
   }
 
-  if (!token) {
+  if (authed !== true) {
     return (
       <form
         className="mt-6 flex max-w-md flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          try {
-            sessionStorage.setItem(KEY, draft);
-          } catch {}
-          setToken(draft);
-          void load(draft);
+          void login(draft);
         }}
       >
         <label htmlFor="tok" className="text-sm font-medium">
-          รหัสแอดมิน (ค่า JOBS_TOKEN ใน Render)
+          รหัสแอดมิน (ค่า ADMIN_TOKEN)
         </label>
         <input
           id="tok"
@@ -139,13 +152,13 @@ export function Admin() {
           autoComplete="off"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="min-h-11 rounded-xl border border-line-strong bg-surface px-3"
+          className="min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-base md:text-sm"
         />
         <button className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-brand-fg">
           เข้าสู่หน้าแอดมิน
         </button>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p key={error} role="alert" className="animate-shake text-sm text-danger">
             {error}
           </p>
         )}
@@ -161,6 +174,15 @@ export function Admin() {
 
   return (
     <div className="mt-6 space-y-8">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-strong px-4 text-sm text-muted hover:border-brand hover:text-fg"
+        >
+          ออกจากระบบแอดมิน
+        </button>
+      </div>
       {overview && (
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat
@@ -193,7 +215,7 @@ export function Admin() {
         </dl>
       )}
 
-      <ModerationQueue token={token} />
+      <ModerationQueue />
 
       <section aria-labelledby="pending-h">
         <h2 id="pending-h" className="text-xl font-semibold">
@@ -223,14 +245,18 @@ export function Admin() {
               </div>
               <p className="mt-1 text-sm break-all text-muted">
                 {s.config?.kind === "rss" ? "RSS" : "หน้าเว็บ (AI selector)"} ·{" "}
-                <a
-                  className="underline"
-                  href={s.config?.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {s.config?.url}
-                </a>
+                {safeHttpUrl(s.config?.url) ? (
+                  <a
+                    className="underline"
+                    href={safeHttpUrl(s.config?.url)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {s.config?.url}
+                  </a>
+                ) : (
+                  <span>{s.config?.url}</span>
+                )}
               </p>
               {s.config?.listing && (
                 <code className="mt-1 block text-xs text-muted">

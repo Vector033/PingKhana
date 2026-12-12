@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8100";
+import { safeHttpUrl } from "@/lib/share";
 
 type Post = {
   id: number;
@@ -32,25 +31,25 @@ const INTENT_TH: Record<string, string> = {
 };
 
 /** Social posts the gate held back or dropped: an admin publishes or rejects each one. */
-export function ModerationQueue({ token }: { token: string }) {
+export function ModerationQueue() {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("pending_review");
   const [posts, setPosts] = useState<Post[] | null>(null);
 
   const load = useCallback(async () => {
-    const r = await fetch(`${API}/api/admin/moderation?status=${tab}`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const r = await fetch(`/api/admin/moderation?status=${tab}`, {
+      credentials: "same-origin",
     }).catch(() => null);
     setPosts(r?.ok ? await r.json() : []);
-  }, [tab, token]);
+  }, [tab]);
 
   useEffect(() => {
     queueMicrotask(() => void load());
   }, [load]);
 
   async function act(id: number, action: "approve" | "reject") {
-    await fetch(`${API}/api/admin/moderation/${id}/${action}`, {
+    await fetch(`/api/admin/moderation/${id}/${action}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
     });
     await load();
   }
@@ -144,14 +143,16 @@ export function ModerationQueue({ token }: { token: string }) {
                       กู้คืนขึ้นเว็บ
                     </button>
                   )}
-                  <a
-                    href={p.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center px-2 text-sm text-brand hover:underline"
-                  >
-                    โพสต์ต้นทาง ↗
-                  </a>
+                  {safeHttpUrl(p.url) && (
+                    <a
+                      href={safeHttpUrl(p.url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center px-2 text-sm text-brand hover:underline"
+                    >
+                      โพสต์ต้นทาง ↗
+                    </a>
+                  )}
                 </div>
               </div>
             </li>

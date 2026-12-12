@@ -8,10 +8,21 @@ import {
   TaggedStrip,
 } from "@/components/Feed";
 import { followOrg } from "@/app/follow/actions";
+import { RetryButton } from "@/components/RetryButton";
 import { SearchPicker } from "@/components/SearchPicker";
-import { getAnnouncements, getMeta, getStats, getTags } from "@/lib/api";
+import {
+  getAnnouncements,
+  getMeta,
+  getSnapshotFallback,
+  getStats,
+  getTags,
+  type Announcement,
+  type Page,
+  type SnapshotData,
+} from "@/lib/api";
 import { getFollowed, getFollowedTags } from "@/lib/follow";
-import { minutesSince, todayBangkok } from "@/lib/format";
+import { daysLeft, minutesSince, todayBangkok } from "@/lib/format";
+import { ADD_FRIEND_URL } from "@/lib/line";
 
 export type Search = Record<string, string | string[] | undefined>;
 
@@ -56,7 +67,10 @@ function hrefWith(
 
 export async function StatsStrip({ compact = false }: { compact?: boolean }) {
   await connection();
-  const s = await getStats().catch(() => null);
+  const s =
+    (await getStats().catch(() => null)) ??
+    (await getSnapshotFallback().catch(() => null))?.stats ??
+    null;
   if (!s) return null;
   const last = s.sources
     .map((x) => x.last_success_at)
@@ -159,6 +173,7 @@ export async function Listing({
   );
   const withFollow = (qs: string) => (follow ? `${qs}&sources=${follow}` : qs);
   let data, meta, closing, latestNews, popular, tagged;
+  let staleAt: string | null = null;
   try {
     [data, meta, closing, latestNews, popular, tagged] = await Promise.all([
       getAnnouncements(
@@ -187,11 +202,24 @@ export async function Listing({
         : null,
     ]);
   } catch {
-    return (
-      <p className="rounded-xl border border-line bg-surface p-6 text-muted">
-        ตอนนี้โหลดประกาศไม่ได้ ลองรีเฟรชอีกครั้งในอีกสักครู่
-      </p>
-    );
+    const snap = await getSnapshotFallback().catch(() => null);
+    const resolved = snap
+      ? fromSnapshot(snap, {
+          current,
+          zone,
+          status,
+          today,
+          follow,
+          followedTags,
+          front,
+          onboarding,
+        })
+      : null;
+    if (!resolved) {
+      return <ApiErrorState hasFilters={Object.keys(current).length > 0} base={base} />;
+    }
+    ({ data, meta, closing, latestNews, popular, tagged } = resolved);
+    staleAt = snap!.generated_at;
   }
   const page = Number(current.page ?? 1);
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));
@@ -363,8 +391,9 @@ export async function Listing({
       q={current.q}
       followed={followed}
     >
+      {staleAt && <DegradedBanner generatedAt={staleAt} />}
       {closing && closing.items.length > 0 && (
-        <ClosingHero items={closing.items} />
+        <ClosingHero items={closing.items} total={closing.total} />
       )}
       {tagged && tagged.items.length > 0 && (
         <TaggedStrip items={tagged.items} tags={followedTags} />
@@ -401,6 +430,10 @@ export async function Listing({
                     options={Object.entries(STATUS_SHORT).map(
                       ([id, label]) => ({
                         label,
+                        badge:
+                          id === "closing" && closing && closing.total > 0
+                            ? closing.total
+                            : undefined,
                         href: href({ status: id === "open" ? null : id }),
                         active: status === id,
                       }),
@@ -489,7 +522,9 @@ export async function Listing({
           <EmptyFollowing orgs={meta.orgs ?? []} picker={picker} />
         ) : data.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line-strong p-8 text-center text-muted">
-            <p className="text-pretty">ไม่พบประกาศที่ตรงกับตัวกรองนี้</p>
+            <p className="text-pretty">
+              ไม่พบประกาศที่ตรงกับตัวกรองนี้ ลองล้างตัวกรองดูใหม่นะ
+            </p>
             <Link
               href={base}
               className="mt-2 inline-flex min-h-11 items-center px-3 font-medium whitespace-nowrap text-brand underline underline-offset-4"
@@ -557,27 +592,32 @@ function Segmented({
   className = "",
 }: {
   label: string;
-  options: { label: string; href: string; active: boolean }[];
+  options: { label: string; badge?: number; href: string; active: boolean }[];
   className?: string;
 }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className={`inline-flex max-w-full overflow-x-auto rounded-full border border-line bg-surface [scrollbar-width:none] ${className}`}
+      className={`inline-flex max-w-full snap-x snap-proximity overflow-x-auto rounded-full border border-line bg-surface [scrollbar-width:none] ${className}`}
     >
       {options.map((o) => (
         <Link
           key={o.label}
           href={o.href}
           aria-current={o.active ? "page" : undefined}
-          className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 whitespace-nowrap transition-[background-color,color] duration-150 active:scale-95 ${
+          className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1 rounded-full px-3.5 whitespace-nowrap transition-[background-color,color] duration-150 active:scale-95 ${
             o.active
               ? "bg-brand-soft font-medium text-brand"
               : "text-muted hover:text-fg"
           }`}
         >
-          {o.label}
+          <span>{o.label}</span>
+          {o.badge != null && (
+            <span className="rounded-full bg-danger-soft px-1.5 py-0.5 text-[11px] leading-none font-semibold text-danger tabular-nums">
+              {o.badge}
+            </span>
+          )}
         </Link>
       ))}
     </div>
@@ -642,6 +682,20 @@ function EmptyFollowing({
 }) {
   return (
     <div className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
+      <ol
+        aria-label="ขั้นตอนเริ่มต้น"
+        className="mb-4 flex flex-wrap items-center gap-2 text-xs"
+      >
+        <li className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 font-semibold text-brand tabular-nums">
+          <span>1. เลือกคณะ / แหล่งข่าว</span>
+        </li>
+        <li aria-hidden="true" className="text-muted">
+          →
+        </li>
+        <li className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-muted tabular-nums">
+          <span>2. เปิดเตือนใน LINE</span>
+        </li>
+      </ol>
       <div className="flex items-start gap-3">
         <span
           aria-hidden
@@ -663,8 +717,8 @@ function EmptyFollowing({
             เริ่มสร้างฟีดของคุณ
           </h3>
           <p className="mt-1 max-w-[60ch] text-pretty text-muted">
-            ติดตามมหาวิทยาลัยหรือหน่วยงานที่สนใจ แล้วแท็บนี้จะแสดงเฉพาะประกาศจากที่นั่น
-            จำไว้ในเบราว์เซอร์นี้ ไม่ต้องสมัครสมาชิก
+            กดเลือกมหาวิทยาลัยหรือหน่วยงานที่สนใจ แล้วแท็บนี้จะคัดมาให้ดูเฉพาะที่ติดตาม
+            จำไว้ในเครื่องนี้เลย ไม่ต้องสมัครสมาชิก
           </p>
         </div>
       </div>
@@ -694,7 +748,245 @@ function EmptyFollowing({
         >
           เลือกทีละแหล่ง
         </Link>
+        <a
+          href={LINE_OA_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center font-medium whitespace-nowrap text-muted underline-offset-4 hover:text-fg hover:underline"
+        >
+          เปิดเตือนใน LINE (@524osura) ↗
+        </a>
       </div>
     </div>
   );
+}
+
+const LINE_OA_URL = ADD_FRIEND_URL || "https://line.me/R/ti/p/@524osura";
+
+function formatSnapshotTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "ล่าสุด";
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(ms);
+}
+
+function DegradedBanner({ generatedAt }: { generatedAt: string }) {
+  return (
+    <div
+      role="status"
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2/80 px-4 py-3 text-sm"
+    >
+      <p className="min-w-0 flex-1 text-pretty text-muted">
+        <span className="font-medium text-fg">
+          ระบบหลักตอบช้าชั่วคราว
+        </span>{" "}
+        ตอนนี้แสดงประกาศจากข้อมูลสำรองเมื่อ{" "}
+        <span className="font-medium text-fg tabular-nums">
+          {formatSnapshotTime(generatedAt)}
+        </span>{" "}
+        เพื่อให้ยังดูประกาศได้ต่อเนื่อง
+      </p>
+      <RetryButton label="อัปเดตล่าสุด" variant="subtle" />
+    </div>
+  );
+}
+
+function ApiErrorState({
+  hasFilters,
+  base,
+}: {
+  hasFilters: boolean;
+  base: string;
+}) {
+  return (
+    <section
+      role="status"
+      aria-label="โหลดประกาศไม่สำเร็จ"
+      className="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-8"
+    >
+      <h2 className="text-lg leading-[1.3] font-semibold text-balance text-fg">
+        ตอนนี้ดึงรายการประกาศไม่สำเร็จ
+      </h2>
+      <p className="mt-2 max-w-[60ch] text-sm leading-[1.6] text-pretty text-muted">
+        เซิร์ฟเวอร์อาจกำลังพักหรือเริ่มทำงานใหม่อยู่ กดลองโหลดอีกครั้งในอีกสักครู่
+        หรือแอด LINE OA{" "}
+        <span className="font-medium text-fg">@524osura</span>{" "}
+        ไว้รับแจ้งเตือนก่อนปิดรับได้เลย
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <RetryButton label="ลองโหลดใหม่" variant="primary" />
+        <a
+          href={LINE_OA_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-line-green px-4 text-sm font-semibold text-line-green-fg whitespace-nowrap transition-transform duration-150 active:scale-95"
+        >
+          เปิด LINE OA (@524osura)
+        </a>
+        {hasFilters && (
+          <Link
+            href={base}
+            className="inline-flex min-h-11 items-center px-2 text-sm font-medium whitespace-nowrap text-brand underline underline-offset-4"
+          >
+            ดูประกาศทั้งหมด
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function fromSnapshot(
+  snap: SnapshotData,
+  opts: {
+    current: Record<string, string>;
+    zone: "open" | "news";
+    status: string;
+    today: string;
+    follow: string | null;
+    followedTags: string[];
+    front: boolean;
+    onboarding: boolean;
+  },
+) {
+  const { current, zone, status, today, follow, followedTags, front, onboarding } =
+    opts;
+  const news = zone === "news";
+  const pageNum = Number(current.page ?? 1);
+  if (pageNum > 1) return null;
+  if (!news && status === "all") return null;
+
+  const sourcePack = new Map(
+    snap.meta.sources.map((s) => [s.id, s.pack ?? ""]),
+  );
+  const sourceOrg = new Map(snap.meta.sources.map((s) => [s.id, s.org ?? ""]));
+  const followSet = follow ? new Set(follow.split(",")) : null;
+
+  const filterList = (items: Announcement[], closingOnly: boolean) => {
+    const out = items.filter((a) => {
+      if (closingOnly) {
+        if (!a.deadline) return false;
+        const left = daysLeft(a.deadline, today);
+        if (left < 0 || left > 14) return false;
+      }
+      if (followSet && !followSet.has(a.source_id)) return false;
+      if (current.source && a.source_id !== current.source) return false;
+      if (current.pack && sourcePack.get(a.source_id) !== current.pack)
+        return false;
+      if (current.org && sourceOrg.get(a.source_id) !== current.org)
+        return false;
+      if (current.category && a.category !== current.category) return false;
+      if (current.tag && !(a.tags ?? []).includes(current.tag)) return false;
+      if (current.year) {
+        const y = Number(current.year);
+        if (a.eligible_years && !a.eligible_years.includes(y)) return false;
+      }
+      if (
+        current.major &&
+        a.eligible_majors &&
+        !a.eligible_majors.includes(current.major)
+      ) {
+        return false;
+      }
+      if (current.q) {
+        const q = current.q.toLowerCase();
+        const hit =
+          a.title.toLowerCase().includes(q) ||
+          (a.summary_th ?? "").toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+    if (current.sort === "deadline" || closingOnly) {
+      out.sort((a, b) => {
+        if (a.deadline && b.deadline) {
+          return a.deadline.localeCompare(b.deadline) || b.id - a.id;
+        }
+        if (a.deadline) return -1;
+        if (b.deadline) return 1;
+        return b.id - a.id;
+      });
+    }
+    return out;
+  };
+
+  let pool: Announcement[];
+  if (news) {
+    pool = snap.news.items;
+  } else if (status === "closing") {
+    const byId = new Map<number, Announcement>();
+    for (const a of [...snap.closing.items, ...snap.open.items]) {
+      byId.set(a.id, a);
+    }
+    pool = [...byId.values()];
+  } else {
+    pool = snap.open.items;
+  }
+
+  const filtered = filterList(pool, !news && status === "closing");
+  const hasNarrowing =
+    Object.keys(current).some((k) => k !== "following" && k !== "all") ||
+    Boolean(follow);
+  if (!onboarding && hasNarrowing && filtered.length === 0) return null;
+
+  const pageSize = news ? 21 : 20;
+  const pageItems = filtered.slice(0, pageSize);
+  const data: Page = {
+    items: pageItems,
+    total:
+      !hasNarrowing && !news && status === "open"
+        ? snap.open.total
+        : filtered.length,
+    page: 1,
+    page_size: pageSize,
+  };
+
+  const matchScope = (a: Announcement) =>
+    !followSet || followSet.has(a.source_id);
+
+  const closing: Page | null =
+    front && !news
+      ? {
+          items: snap.closing.items.filter(matchScope).slice(0, 4),
+          total: snap.closing.total,
+          page: 1,
+          page_size: 4,
+        }
+      : null;
+
+  const latestNews: Page | null =
+    front && !news
+      ? {
+          items: snap.news.items.filter(matchScope).slice(0, 4),
+          total: snap.news.total,
+          page: 1,
+          page_size: 4,
+        }
+      : null;
+
+  const tagged: Page | null =
+    front && followedTags.length
+      ? {
+          items: snap.open.items
+            .filter((a) => (a.tags ?? []).some((t) => followedTags.includes(t)))
+            .slice(0, 4),
+          total: 0,
+          page: 1,
+          page_size: 4,
+        }
+      : null;
+
+  return {
+    data,
+    meta: snap.meta,
+    closing,
+    latestNews,
+    popular: snap.tags,
+    tagged,
+  };
 }

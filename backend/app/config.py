@@ -63,8 +63,14 @@ class Settings(BaseSettings):
 
     public_web_url: str = "http://localhost:3000"
     cors_origins: str = "http://localhost:3000"
+    app_env: str = "development"
     # Token required by the /jobs/* endpoints that the scheduler calls.
     jobs_token: str = ""
+    # Separate token for /api/admin/*; falls back to jobs_token only outside production.
+    admin_token: str = ""
+    # Optional webhook + shared secret to push a fallback JSON snapshot to the web frontend.
+    snapshot_webhook_url: str = ""
+    revalidate_secret: str = ""
     # Optional Google sign-in on the website (see app/accounts.py). Both empty = off.
     google_client_id: str = ""
     session_secret: str = ""

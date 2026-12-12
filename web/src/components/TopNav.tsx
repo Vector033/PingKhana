@@ -91,7 +91,7 @@ export function CategoryTabs() {
     <nav
       ref={nav}
       aria-label="หมวดประกาศ"
-      className="-mb-px flex gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
+      className="-mb-px flex snap-x snap-proximity gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
     >
       {tabs.map((c) => {
         const on = active === c.id;
@@ -100,13 +100,21 @@ export function CategoryTabs() {
             key={c.id || "all"}
             href={hrefWith(base, { category: c.id || null })}
             aria-current={on ? "page" : undefined}
-            className={`relative inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
+            className={`relative inline-flex min-h-11 shrink-0 snap-start items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
               on
                 ? "bg-brand-soft/80 font-semibold text-brand"
                 : "text-muted hover:bg-surface-2/80 hover:text-fg"
             }`}
           >
-            {c.th}
+            <span className="inline-grid place-items-center">
+              <span
+                aria-hidden="true"
+                className="invisible col-start-1 row-start-1 font-semibold select-none"
+              >
+                {c.th}
+              </span>
+              <span className="col-start-1 row-start-1">{c.th}</span>
+            </span>
           </Link>
         );
       })}
@@ -114,13 +122,21 @@ export function CategoryTabs() {
       <Link
         href="/news"
         aria-current={path === "/news" ? "page" : undefined}
-        className={`relative inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
+        className={`relative inline-flex min-h-11 shrink-0 snap-start items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
           path === "/news"
             ? "bg-brand-soft/80 font-semibold text-brand"
             : "text-muted hover:bg-surface-2/80 hover:text-fg"
         }`}
       >
-        ข่าวสาร
+        <span className="inline-grid place-items-center">
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1 font-semibold select-none"
+          >
+            ข่าวสาร
+          </span>
+          <span className="col-start-1 row-start-1">ข่าวสาร</span>
+        </span>
       </Link>
     </nav>
   );

@@ -1,13 +1,15 @@
 import asyncio
+import hmac
 import json
 import logging
 from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import String, any_, delete, func, literal, or_, select
+from sqlalchemy import String, any_, delete, func, literal, or_, select, text
 from sqlalchemy.dialects.postgresql import array as pg_array
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,17 +22,34 @@ from app.line.client import LineApiError, get_line_client, verify_liff_id_token,
 from app.line.handlers import get_or_create_user, handle_event
 from app.models import CATEGORY_TH, Announcement, Category, Delivery, Reminder, Source, User
 from app.queries import recent_if_undated, still_open, visible
+from app.ratelimit import RateLimiter, client_ip
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("pingkhana")
 
-app = FastAPI(title="PingKhana API", version="0.1.0")
+_is_prod = get_settings().app_env == "production"
+app = FastAPI(
+    title="PingKhana API",
+    version="0.1.0",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
     allow_methods=["GET", "PUT", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    return resp
+
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 
@@ -45,6 +64,17 @@ def now_bkk() -> datetime:
 
 @app.get("/health")
 async def health() -> dict:
+    return {"ok": True}
+
+
+@app.get("/health/db")
+async def health_db() -> dict:
+    try:
+        async with SessionLocal() as session:
+            await asyncio.wait_for(session.execute(text("SELECT 1")), timeout=2.0)
+    except Exception as e:
+        log.warning("database health check failed: %s", type(e).__name__)
+        raise HTTPException(503, "database unavailable") from e
     return {"ok": True}
 
 
@@ -162,38 +192,35 @@ class Page(BaseModel):
     page_size: int
 
 
-@app.get("/api/announcements", response_model=Page)
-async def list_announcements(
-    session: Session,
+async def _query_announcements(
+    session: AsyncSession,
+    *,
     q: str | None = None,
     category: Category | None = None,
     source: str | None = None,
-    status: str = Query("all", pattern="^(all|open|closing)$"),
-    year: int | None = Query(None, ge=1, le=6),
+    status: str = "all",
+    year: int | None = None,
     major: str | None = None,
-    sort: str = Query("new", pattern="^(new|deadline)$"),
-    # open = things to apply for (every category except general news); news = general only.
-    kind: str = Query("all", pattern="^(all|open|news)$"),
-    pack: str | None = Query(None, pattern="^(student|teacher|career|general)$"),
-    # Institution name as stored on Source.org, e.g. "มช.".
-    org: str | None = Query(None, max_length=80),
-    # Comma-separated source ids: what a visitor follows on the website.
-    sources: str | None = Query(None, max_length=1000),
-    tag: str | None = Query(None, max_length=48),
-    # Comma-separated: posts with any of these tags (the tags a visitor follows).
-    tags: str | None = Query(None, max_length=1000),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=50),
+    sort: str = "new",
+    kind: str = "all",
+    pack: str | None = None,
+    org: str | None = None,
+    sources: str | None = None,
+    tag: str | None = None,
+    tags: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
 ) -> Page:
     today = now_bkk().date()
     query = visible()
     if q:
-        like = f"%{q.strip()}%"
+        escaped = q.strip()[:120].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
         query = query.where(
             or_(
-                Announcement.title.ilike(like),
-                Announcement.summary_th.ilike(like),
-                Announcement.body_text.ilike(like),
+                Announcement.title.ilike(like, escape="\\"),
+                Announcement.summary_th.ilike(like, escape="\\"),
+                Announcement.body_text.ilike(like, escape="\\"),
             )
         )
     if category:
@@ -253,6 +280,49 @@ async def list_announcements(
     social = await _social_sources(session)
     return Page(
         items=[to_out(a, names, social) for a in rows], total=total, page=page, page_size=page_size
+    )
+
+
+@app.get("/api/announcements", response_model=Page)
+async def list_announcements(
+    session: Session,
+    q: str | None = Query(None, max_length=120),
+    category: Category | None = None,
+    source: str | None = None,
+    status: str = Query("all", pattern="^(all|open|closing)$"),
+    year: int | None = Query(None, ge=1, le=6),
+    major: str | None = None,
+    sort: str = Query("new", pattern="^(new|deadline)$"),
+    # open = things to apply for (every category except general news); news = general only.
+    kind: str = Query("all", pattern="^(all|open|news)$"),
+    pack: str | None = Query(None, pattern="^(student|teacher|career|general)$"),
+    # Institution name as stored on Source.org, e.g. "มช.".
+    org: str | None = Query(None, max_length=80),
+    # Comma-separated source ids: what a visitor follows on the website.
+    sources: str | None = Query(None, max_length=1000),
+    tag: str | None = Query(None, max_length=48),
+    # Comma-separated: posts with any of these tags (the tags a visitor follows).
+    tags: str | None = Query(None, max_length=1000),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
+) -> Page:
+    return await _query_announcements(
+        session,
+        q=q,
+        category=category,
+        source=source,
+        status=status,
+        year=year,
+        major=major,
+        sort=sort,
+        kind=kind,
+        pack=pack,
+        org=org,
+        sources=sources,
+        tag=tag,
+        tags=tags,
+        page=page,
+        page_size=page_size,
     )
 
 
@@ -519,10 +589,38 @@ async def remove_reminder(ann_id: int, line_user_id: LiffUser, session: Session)
 # ---------- Scheduler entry points ----------
 
 
+_admin_rate = RateLimiter(60, 60, "เรียกใช้งานแอดมินถี่เกินไป รอสักครู่")
+_admin_fails = RateLimiter(5, 900, "เดารหัสแอดมินผิดหลายครั้ง กรุณารอ 15 นาที")
+_warned_admin_fallback = False
+
+
 def check_jobs_token(authorization: Annotated[str | None, Header()] = None) -> None:
     token = get_settings().jobs_token
-    if not token or authorization != f"Bearer {token}":
+    if not token or not authorization or not hmac.compare_digest(authorization, f"Bearer {token}"):
         raise HTTPException(401)
+
+
+def check_admin_token(
+    request: Request, authorization: Annotated[str | None, Header()] = None
+) -> None:
+    global _warned_admin_fallback
+    ip = client_ip(request)
+    _admin_rate.check(ip)
+    if _admin_fails.hit_count(ip) >= 5:
+        raise HTTPException(429, "เดารหัสแอดมินผิดหลายครั้ง กรุณารอ 15 นาที")
+    s = get_settings()
+    token = s.admin_token
+    if not token and s.app_env != "production":
+        token = s.jobs_token
+        if token and not _warned_admin_fallback:
+            _warned_admin_fallback = True
+            log.warning("ADMIN_TOKEN is unset; falling back to JOBS_TOKEN in non-production")
+    if not token:
+        raise HTTPException(401)
+    if not authorization or not hmac.compare_digest(authorization, f"Bearer {token}"):
+        _admin_fails.record(ip)
+        raise HTTPException(401)
+    _admin_fails.clear(ip)
 
 
 # One run at a time: GitHub Actions and cron-job.org may both call in the same hour.
@@ -565,25 +663,12 @@ async def last_job() -> dict:
 
 # ---------- Sources people add on the website ----------
 
-_discover_hits: dict[str, list[float]] = {}
-DISCOVER_PER_HOUR = 10
+_discover_limiter = RateLimiter(10, 3600, "ลองค้นหาเว็บบ่อยเกินไป รออีกสักพักแล้วลองใหม่")
 
 
 def _rate_limit(request: Request) -> None:
     """A few discoveries per visitor per hour: each one fetches a site and may call Gemini."""
-    import time
-
-    ip = (
-        (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?"))
-        .split(",")[0]
-        .strip()
-    )
-    now = time.monotonic()
-    hits = [t for t in _discover_hits.get(ip, []) if now - t < 3600]
-    if len(hits) >= DISCOVER_PER_HOUR:
-        raise HTTPException(429, "ลองค้นหาเว็บบ่อยเกินไป รออีกสักพักแล้วลองใหม่")
-    hits.append(now)
-    _discover_hits[ip] = hits
+    _discover_limiter.check(client_ip(request))
 
 
 class DiscoverIn(BaseModel):
@@ -666,7 +751,7 @@ async def submit_source(body: SubmitIn, request: Request, session: Session) -> d
     return {"status": "pending", "id": sid}
 
 
-@app.get("/api/admin/sources", dependencies=[Depends(check_jobs_token)])
+@app.get("/api/admin/sources", dependencies=[Depends(check_admin_token)])
 async def admin_sources(session: Session) -> list[dict]:
     rows = (
         await session.scalars(
@@ -700,7 +785,7 @@ class Decision(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=120)
 
 
-@app.post("/api/admin/sources/{sid}/{action}", dependencies=[Depends(check_jobs_token)])
+@app.post("/api/admin/sources/{sid}/{action}", dependencies=[Depends(check_admin_token)])
 async def admin_decide(sid: str, action: str, body: Decision, session: Session) -> dict:
     s = await session.get(Source, sid)
     if s is None or s.config is None:
@@ -721,7 +806,7 @@ async def admin_decide(sid: str, action: str, body: Decision, session: Session) 
     return {"id": s.id, "status": s.status}
 
 
-@app.get("/api/admin/moderation", dependencies=[Depends(check_jobs_token)])
+@app.get("/api/admin/moderation", dependencies=[Depends(check_admin_token)])
 async def admin_moderation(
     session: Session,
     status: str = Query("pending_review", pattern="^(pending_review|filtered_out)$"),
@@ -753,7 +838,7 @@ async def admin_moderation(
     ]
 
 
-@app.post("/api/admin/moderation/{ann_id}/{action}", dependencies=[Depends(check_jobs_token)])
+@app.post("/api/admin/moderation/{ann_id}/{action}", dependencies=[Depends(check_admin_token)])
 async def admin_moderate(ann_id: int, action: str, session: Session) -> dict:
     a = await session.get(Announcement, ann_id)
     if a is None:
@@ -773,7 +858,7 @@ async def admin_moderate(ann_id: int, action: str, session: Session) -> dict:
     return {"id": a.id, "moderation_status": a.moderation_status}
 
 
-@app.get("/api/admin/overview", dependencies=[Depends(check_jobs_token)])
+@app.get("/api/admin/overview", dependencies=[Depends(check_admin_token)])
 async def admin_overview(session: Session) -> dict:
     from app import notify
 
@@ -813,3 +898,27 @@ async def tags(session: Session, limit: int = Query(30, ge=1, le=100)) -> list[d
         .limit(limit)
     )
     return [{"tag": t, "count": n} for t, n in rows.all()]
+
+
+async def build_snapshot_payload(session: AsyncSession) -> dict:
+    """Build a compact JSON snapshot for the web fallback store."""
+    open_page = await _query_announcements(
+        session, status="open", kind="open", sort="new", page_size=50
+    )
+    closing_page = await _query_announcements(
+        session, status="closing", kind="open", sort="deadline", page_size=4
+    )
+    news_page = await _query_announcements(
+        session, status="all", kind="news", sort="new", page_size=21
+    )
+    return jsonable_encoder(
+        {
+            "generated_at": now_bkk().isoformat(),
+            "open": open_page,
+            "closing": closing_page,
+            "news": news_page,
+            "meta": await meta(session),
+            "stats": await stats(session),
+            "tags": await tags(session, limit=40),
+        }
+    )

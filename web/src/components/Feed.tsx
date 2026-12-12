@@ -26,7 +26,7 @@ import { CalendarIcon, ShareRow } from "@/components/ShareRow";
 import { TagLinks } from "@/components/TagLinks";
 import type { Announcement } from "@/lib/api";
 import { daysLeft, thDate, tidyWrap } from "@/lib/format";
-import { googleCalendarUrl } from "@/lib/share";
+import { googleCalendarUrl, safeHttpUrl } from "@/lib/share";
 
 type Ctx = {
   open: (a: Announcement) => void;
@@ -261,23 +261,37 @@ export function NewsStrip({ items }: { items: Announcement[] }) {
 }
 
 /** Front-page lead: the soonest deadline as a big poster, the next few beside it. */
-export function ClosingHero({ items }: { items: Announcement[] }) {
+export function ClosingHero({
+  items,
+  total,
+}: {
+  items: Announcement[];
+  total?: number;
+}) {
   const { open, today, majors, followed } = usePreview();
   const [lead, ...rest] = items;
   if (!lead) return null;
+  const count = total ?? items.length;
   return (
     <section aria-labelledby="closing-title" className="mb-10">
       <div className="mb-3 flex items-end justify-between gap-3">
-        <h2
-          id="closing-title"
-          className="inline-flex items-center text-xl font-semibold tracking-tight whitespace-nowrap sm:text-2xl"
-        >
-          <span
-            className="live-dot relative mr-2.5 inline-block size-2.5 shrink-0 rounded-full bg-danger"
-            aria-hidden
-          />
-          ใกล้ปิดรับ
-        </h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2
+            id="closing-title"
+            className="inline-flex items-center text-xl font-semibold tracking-tight whitespace-nowrap sm:text-2xl"
+          >
+            <span
+              className="live-dot relative mr-2.5 inline-block size-2.5 shrink-0 rounded-full bg-danger"
+              aria-hidden
+            />
+            ใกล้ปิดรับ
+          </h2>
+          {count > 0 && (
+            <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-medium text-danger tabular-nums">
+              {count} รายการใน 14 วัน
+            </span>
+          )}
+        </div>
         <Link
           href="/?status=closing&sort=deadline"
           className="inline-flex min-h-11 items-center text-sm font-medium whitespace-nowrap text-brand hover:underline"
@@ -394,7 +408,7 @@ function Preview({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+      <div className="touch-scroll flex-1 overflow-y-auto px-5 py-4">
         {a.image_url && (
           <Thumb
             src={a.image_url}
@@ -479,14 +493,16 @@ function Preview({
           </div>
         )}
         <div className="flex gap-2 text-sm">
-          <a
-            href={a.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-line-strong px-3 font-medium whitespace-nowrap transition-colors hover:border-brand hover:text-brand"
-          >
-            ประกาศต้นทาง ↗
-          </a>
+          {safeHttpUrl(a.url) && (
+            <a
+              href={safeHttpUrl(a.url)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-line-strong px-3 font-medium whitespace-nowrap transition-colors hover:border-brand hover:text-brand"
+            >
+              ประกาศต้นทาง ↗
+            </a>
+          )}
           <Link
             href={`/a/${a.id}`}
             onClick={onClose}

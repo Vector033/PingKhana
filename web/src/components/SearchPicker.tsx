@@ -120,7 +120,7 @@ export function SearchPicker({
         onClick={(e) => {
           if (e.target === e.currentTarget) close();
         }}
-        className="m-auto mt-[8dvh] max-h-[80dvh] w-[min(34rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-card backdrop:bg-[var(--scrim)] open:flex"
+        className="modal-spring m-auto mt-[8dvh] max-h-[80dvh] w-[min(34rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-card backdrop:bg-[var(--scrim)] open:flex"
       >
         <div className="flex items-center gap-2 border-b border-line p-2 pl-2">
           <h2 id={titleId} className="sr-only">
@@ -141,7 +141,7 @@ export function SearchPicker({
             aria-label={title}
             placeholder={placeholder}
             // A ring hugging the field instead of the global outline, which looked like a box in a box.
-            className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-base placeholder:text-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+            className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-base placeholder:text-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:text-sm"
           />
           <button
             type="button"
@@ -162,7 +162,7 @@ export function SearchPicker({
             </svg>
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain p-2">
+        <div className="touch-scroll flex-1 overflow-y-auto p-2">
           {shown.map((g) => (
             <section key={g.title} className="py-1">
               <h3 className="px-3 pt-1 pb-1.5 text-xs font-medium text-muted">

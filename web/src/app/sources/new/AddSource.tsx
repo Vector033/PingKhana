@@ -129,7 +129,7 @@ export function AddSource() {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="เช่น obec.go.th หรือลิงก์หน้ารวมข่าวของโรงเรียน"
-          className="min-h-12 flex-1 rounded-xl border border-line-strong bg-surface px-4 text-base outline-none focus:border-brand focus:ring-4 focus:ring-[var(--brand-ring)]"
+          className="min-h-12 flex-1 rounded-xl border border-line-strong bg-surface px-4 text-base outline-none focus:border-brand focus:ring-4 focus:ring-[var(--brand-ring)] md:text-sm"
         />
         <button
           disabled={busy}
@@ -141,8 +141,9 @@ export function AddSource() {
 
       {error && (
         <p
+          key={error}
           role="alert"
-          className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-pretty text-danger"
+          className="animate-shake rounded-xl bg-danger-soft px-4 py-3 text-sm text-pretty text-danger"
         >
           {error}
         </p>
@@ -190,7 +191,7 @@ export function AddSource() {
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3"
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-base md:text-sm"
                   />
                 </label>
                 <label className="block text-sm">
@@ -198,7 +199,7 @@ export function AddSource() {
                   <select
                     value={pack}
                     onChange={(e) => setPack(e.target.value)}
-                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3"
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-base md:text-sm"
                   >
                     {PACKS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -217,7 +218,7 @@ export function AddSource() {
                   maxLength={80}
                   onChange={(e) => setOrg(e.target.value)}
                   placeholder="เช่น มช., จุฬาฯ, สพฐ."
-                  className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-base md:text-sm"
                 />
                 <span className="mt-1 block text-xs text-pretty text-muted">
                   ใช้จัดกลุ่มในช่อง “เลือกสถาบัน” แหล่งจากที่เดียวกันจะอยู่ด้วยกัน
@@ -230,7 +231,7 @@ export function AddSource() {
                   maxLength={500}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="เช่น เว็บประกาศของ สพป. เขต 1"
-                  className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-base md:text-sm"
                 />
               </label>
               <button

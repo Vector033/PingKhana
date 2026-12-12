@@ -6,12 +6,15 @@ import asyncio
 import json
 import logging
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
+
+import httpx
+from sqlalchemy import delete, update
 
 from app import notify
 from app.collector.dedupe import merge_duplicates
 from app.collector.pipeline import collect_all
-from app.config import BANGKOK
+from app.config import BANGKOK, get_settings
 from app.db import SessionLocal
 from app.extract.service import (
     extract_pending,
@@ -22,6 +25,7 @@ from app.extract.service import (
     upgrade_rule_results,
 )
 from app.line.client import get_line_client
+from app.models import Announcement, Delivery, FetchRun
 
 log = logging.getLogger(__name__)
 
@@ -64,8 +68,65 @@ async def send() -> dict:
     return {"reminders_planned": reminders, "digests_planned": digests, **stats}
 
 
+async def prune_old_data() -> dict[str, int]:
+    """Delete aged fetch logs/deliveries and trim body_text on long-closed announcements."""
+    now = datetime.now(tz=BANGKOK)
+    async with SessionLocal() as s:
+        runs = await s.execute(
+            delete(FetchRun).where(FetchRun.started_at < now - timedelta(days=30))
+        )
+        deliveries = await s.execute(
+            delete(Delivery).where(Delivery.created_at < now - timedelta(days=90))
+        )
+        bodies = await s.execute(
+            update(Announcement)
+            .where(
+                Announcement.deadline.is_not(None),
+                Announcement.deadline < now.date() - timedelta(days=180),
+                Announcement.body_text != "",
+            )
+            .values(body_text="")
+        )
+        await s.commit()
+    return {
+        "fetch_runs_deleted": runs.rowcount or 0,
+        "deliveries_deleted": deliveries.rowcount or 0,
+        "bodies_pruned": bodies.rowcount or 0,
+    }
+
+
+async def publish_snapshot() -> dict:
+    """Push a compact fallback snapshot to the web webhook; fail-soft so jobs never fail."""
+    settings = get_settings()
+    if not settings.snapshot_webhook_url or not settings.revalidate_secret:
+        return {"ok": False, "skipped": True}
+    try:
+        from app import main
+
+        async with SessionLocal() as s:
+            payload = await main.build_snapshot_payload(s)
+        async with httpx.AsyncClient(timeout=15.0) as http:
+            resp = await http.post(
+                settings.snapshot_webhook_url,
+                json=payload,
+                headers={"Authorization": f"Bearer {settings.revalidate_secret}"},
+            )
+            resp.raise_for_status()
+        return {"ok": True, "status": resp.status_code}
+    except Exception as e:
+        log.warning("publish_snapshot failed: %s", repr(e)[:200])
+        return {"ok": False, "error": repr(e)[:200]}
+
+
 async def run_all(force: bool = False) -> dict:
-    return {"collect": await collect(force), "extracted": await extract(), "notify": await send()}
+    result = {
+        "collect": await collect(force),
+        "extracted": await extract(),
+        "notify": await send(),
+    }
+    result["prune"] = await prune_old_data()
+    result["snapshot"] = await publish_snapshot()
+    return result
 
 
 def main() -> None:

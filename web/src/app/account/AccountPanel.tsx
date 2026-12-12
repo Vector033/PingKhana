@@ -196,7 +196,8 @@ export function AccountPanel() {
 
       <div className="flex flex-wrap gap-2">
         <button
-          onClick={() => {
+          onClick={async () => {
+            await api("/api/auth/logout", { method: "POST" }).catch(() => {});
             setToken(null);
             setMe(null);
           }}
