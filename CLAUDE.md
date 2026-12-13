@@ -9,8 +9,9 @@
 รวบรวมประกาศทุน สหกิจ/ฝึกงาน งาน กิจกรรม และข่าวการศึกษาจากเว็บไซต์มหาวิทยาลัยและหน่วยงานราชการ พร้อม AI สรุปสาระสำคัญและแยกวันปิดรับอัตโนมัติ ให้ค้นหา/กรองบนเว็บ และตั้งเตือนผ่าน LINE ก่อนปิดรับ 3 วันและ 1 วัน
 
 ## 2. Production Architecture (Zero-Pause & Cost-Controlled)
-- **Frontend (`web/`):** Next.js 16 (App Router, `cacheComponents`, TypeScript, Tailwind CSS v4) บน **Vercel**
-  - Read-through cache (`stale: 300s / revalidate: 1800s / expire: 86400s`, `cacheTag("announcements")`)
+- **Frontend (`web/`):** Next.js 16 (App Router, `cacheComponents`, TypeScript, Tailwind CSS v4) บน **Vercel (`regions: ["sin1"]`)**
+  - **CDN-Cached Public Feeds vs Filtered Routes:** หน้าสาธารณะ (`/`, `/news`, `/a/[id]`, `/sources`) เสิร์ฟผ่าน Vercel CDN cache (`stale: 300s / revalidate: 1800s / expire: 86400s`, `cacheTag("announcements")`, `DefaultFeedClient` ปรับข้อมูลตามคุกกี้ฝั่งเบราว์เซอร์) ส่วน query parameters ถูก rewrite ไป `/filter` และ `/news/filter` (dynamic + `noindex`)
+  - **Bot & Cost Defense:** `web/src/app/robots.ts` บล็อก AI crawler 16 รายและเส้นทาง query/ส่วนตัว (`/*?*`, `/filter`, `/admin`, `/api/`) ร่วมกับ **Vercel Edge Firewall** บล็อกบอตที่ละเมิด (`403`) ก่อนถึง serverless
   - **Snapshot Fallback:** Public **Vercel Blob** (`snapshot/latest.json`) รับอัปเดตผ่าน `POST /api/snapshot` (`REVALIDATE_SECRET`) เพื่อเสิร์ฟข้อมูลสำรองเมื่อ API/DB ชะลอตัว ไม่ขึ้นหน้า error เปล่า
 - **Backend (`backend/`):** FastAPI (Python 3.12, SQLAlchemy Async, Alembic, non-root Docker) บน **Render (Singapore)**
   - `GET /health` (liveness) และ `GET /health/db` (`SELECT 1` readiness)
