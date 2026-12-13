@@ -34,7 +34,8 @@ RULES = "rules"
 RULES_GEMINI_FAILED = "rules:gemini-error"
 CALL_TIMEOUT = 100.0
 POSTER_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
-POSTER_MAX_BYTES = 6_000_000
+POSTER_MAX_BYTES = 1_500_000
+PDF_MAX_BYTES = 2_000_000
 REQUEST_TIMEOUT = 25.0
 
 
@@ -81,9 +82,9 @@ def new_budget() -> GeminiBudget:
 
 
 async def fetch_pdf(url: str | None) -> bytes | None:
-    """Download a post's PDF for Gemini (up to 8 MB)."""
+    """Download a post's PDF for Gemini (up to 2 MB)."""
     # Google Drive serves downloads as application/octet-stream; trust the file signature.
-    got = await _fetch(url, ("application/pdf", "application/octet-stream"), 8_000_000)
+    got = await _fetch(url, ("application/pdf", "application/octet-stream"), PDF_MAX_BYTES)
     return got[0] if got and got[0][:5] == b"%PDF-" else None
 
 
@@ -111,6 +112,11 @@ async def _fetch(
                     mime = r.headers.get("content-type", "").split(";")[0].strip().lower()
                     if r.status_code != 200 or mime not in types:
                         return None
+                    try:
+                        if int(r.headers.get("content-length") or 0) > max_bytes:
+                            return None
+                    except ValueError:
+                        pass
                     data = b""
                     async for chunk in r.aiter_bytes():
                         data += chunk
@@ -124,13 +130,20 @@ async def _fetch(
 
 
 async def _gemini(
-    ex: GeminiExtractor | None, budget: GeminiBudget, a: Announcement, ref: date
+    ex: GeminiExtractor | None,
+    budget: GeminiBudget,
+    a: Announcement,
+    ref: date,
+    *,
+    attach_media: bool = True,
 ) -> tuple[Extracted | None, bool]:
     """(result, permanently_failed). None when out of budget or Gemini could not answer."""
     if ex is None or not await budget.take():
         return None, False
-    poster = await fetch_poster(a.image_url)
-    pdf = await fetch_pdf(a.attachment_url)
+    # Skip large poster/PDF uploads when text already contains a deadline (saves outbound egress).
+    need_media = attach_media and rules.extract(a.title, a.body_text, ref).deadline is None
+    poster = await fetch_poster(a.image_url) if need_media else None
+    pdf = await fetch_pdf(a.attachment_url) if need_media else None
     try:
         # One answer may retry 503/429 across fallback models for minutes; cap it.
         return (
@@ -336,7 +349,7 @@ async def tag_recent(session: AsyncSession, budget: GeminiBudget, today: date) -
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
         ex = _extractor(client)
         for a in rows:
-            r, failed = await _gemini(ex, budget, a, _ref(a))
+            r, failed = await _gemini(ex, budget, a, _ref(a), attach_media=False)
             if r:
                 apply(a, r)
                 a.tags = r.tags or []  # [] marks "tried", so it is not picked again

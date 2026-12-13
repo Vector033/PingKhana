@@ -125,7 +125,16 @@ async def run_all(force: bool = False) -> dict:
         "notify": await send(),
     }
     result["prune"] = await prune_old_data()
-    result["snapshot"] = await publish_snapshot()
+    ext = result["extracted"]
+    changed = force or any(
+        ext.get(k, 0)
+        for k in ("new", "upgraded", "deadlines_from_posters", "tagged", "merged_duplicates")
+    )
+    result["snapshot"] = (
+        await publish_snapshot()
+        if changed
+        else {"ok": True, "skipped": True, "reason": "no_changes"}
+    )
     return result
 
 

@@ -159,3 +159,56 @@ async def test_publish_snapshot_is_fail_soft_on_webhook_error(session, monkeypat
 
     assert res["ok"] is False
     assert "error" in res
+
+
+async def test_run_all_skips_snapshot_when_nothing_changed(monkeypatch) -> None:
+    called = False
+
+    async def fake_collect(_force=False):
+        return []
+
+    async def fake_extract():
+        return {
+            "new": 0,
+            "upgraded": 0,
+            "deadlines_from_posters": 0,
+            "tagged": 0,
+            "merged_duplicates": 0,
+            "gemini_calls": 0,
+            "gemini_paused": False,
+        }
+
+    async def fake_send():
+        return {"reminders_planned": 0, "digests_planned": 0}
+
+    async def fake_prune():
+        return {"fetch_runs_deleted": 0, "deliveries_deleted": 0, "bodies_pruned": 0}
+
+    async def fake_snapshot():
+        nonlocal called
+        called = True
+        return {"ok": True}
+
+    monkeypatch.setattr(jobs, "collect", fake_collect)
+    monkeypatch.setattr(jobs, "extract", fake_extract)
+    monkeypatch.setattr(jobs, "send", fake_send)
+    monkeypatch.setattr(jobs, "prune_old_data", fake_prune)
+    monkeypatch.setattr(jobs, "publish_snapshot", fake_snapshot)
+
+    res = await jobs.run_all()
+    assert not called
+    assert res["snapshot"] == {"ok": True, "skipped": True, "reason": "no_changes"}
+
+    res_forced = await jobs.run_all(force=True)
+    assert called
+    assert res_forced["snapshot"] == {"ok": True}
+
+
+async def test_gzip_middleware_compresses_large_json(client, session) -> None:
+    await f.source(session)
+    for i in range(10):
+        await f.announcement(session, title=f"ประกาศทุนการศึกษาประจำปีครั้งที่ {i}")
+    await session.commit()
+    r = await client.get("/api/announcements", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200
+    assert r.headers.get("content-encoding") == "gzip"

@@ -193,3 +193,32 @@ def test_clean_tags() -> None:
         "อบรม",
     ]
     assert clean_tags([]) is None
+
+
+async def test_gemini_skips_media_when_text_already_has_deadline(
+    session, fake, monkeypatch
+) -> None:
+    g = fake(FakeGemini())
+    fetched: list[str] = []
+
+    async def fake_poster(url):
+        fetched.append(f"poster:{url}")
+        return (b"img", "image/png")
+
+    async def fake_pdf(url):
+        fetched.append(f"pdf:{url}")
+        return b"%PDF-1.4"
+
+    monkeypatch.setattr(service, "fetch_poster", fake_poster)
+    monkeypatch.setattr(service, "fetch_pdf", fake_pdf)
+
+    a = await f.announcement(session, title="ทุนเรียนดี ปิดรับสมัคร 20 ตุลาคม 2569")
+    a.body_text = "ส่งเอกสารภายในวันที่ 20 ตุลาคม 2569"
+    a.needs_extraction = True
+    a.image_url = "https://example.com/big.png"
+    a.attachment_url = "https://example.com/big.pdf"
+    await session.commit()
+
+    assert await extract_pending(session, GeminiBudget(5)) == 1
+    assert g.calls == 1
+    assert fetched == []
