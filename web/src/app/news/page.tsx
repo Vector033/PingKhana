@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Listing, ListSkeleton } from "@/components/Listing";
+import { CachedDefaultListing, ListSkeleton } from "@/components/Listing";
 
 export const metadata: Metadata = {
   title: "ข่าวสาร",
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "ข่าวประชาสัมพันธ์จากมหาวิทยาลัยเชียงใหม่ กระทรวงศึกษาธิการ สพฐ. และคุรุสภา รวมไว้ในที่เดียว",
 };
 
-export default function NewsPage({ searchParams }: PageProps<"/news">) {
+export default function NewsPage() {
   return (
     <>
       <section className="mb-6">
@@ -21,7 +21,7 @@ export default function NewsPage({ searchParams }: PageProps<"/news">) {
         </p>
       </section>
       <Suspense fallback={<ListSkeleton />}>
-        <Listing searchParams={searchParams} zone="news" />
+        <CachedDefaultListing zone="news" />
       </Suspense>
     </>
   );

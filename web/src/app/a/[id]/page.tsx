@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
 import { Suspense } from "react";
 import {
   BulletCheckIcon,
@@ -15,7 +15,6 @@ import { ShareRow } from "@/components/ShareRow";
 import { TagLinks } from "@/components/TagLinks";
 import { Thumb } from "@/components/Thumb";
 import { getAnnouncement, getMeta } from "@/lib/api";
-import { getFollowed } from "@/lib/follow";
 import { thDate, tidyWrap, todayBangkok } from "@/lib/format";
 import { safeHttpUrl } from "@/lib/share";
 
@@ -53,13 +52,16 @@ export default function AnnouncementPage({ params }: PageProps<"/a/[id]">) {
 
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [a, meta, followed] = await Promise.all([
-    getAnnouncement(id),
-    getMeta(),
-    getFollowed(),
-  ]);
+  return <CachedDetail id={id} />;
+}
+
+async function CachedDetail({ id }: { id: string }) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 1800, expire: 86400 });
+  cacheTag("announcements");
+
+  const [a, meta] = await Promise.all([getAnnouncement(id), getMeta()]);
   if (!a) notFound();
-  await connection(); // "today" must be computed per request, not at build time
   const today = todayBangkok();
   const majors = Object.fromEntries(meta.majors.map((m) => [m.id, m.th]));
   const canRemind = remindBlockedReason(a.deadline, today) === null;
@@ -89,7 +91,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <FollowButton
           id={a.source_id}
           name={a.source_name}
-          following={followed.includes(a.source_id)}
+          following={false}
           className="-my-2.5 -ml-1.5"
         />
       </div>

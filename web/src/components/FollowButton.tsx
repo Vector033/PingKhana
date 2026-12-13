@@ -3,10 +3,15 @@
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { toggleFollow } from "@/app/follow/actions";
+import {
+  notifyFollowUpdated,
+  readFollowCookie,
+  subscribeFollowCookies,
+} from "@/lib/follow-client";
 
 /**
  * Bookmark beside a source name: follow or unfollow that source without leaving the page.
- * The cookie changes on the server, so the list re-renders with the new choice.
+ * Syncs with the non-httpOnly pk_follow cookie on mount so cached pages reflect user state.
  */
 export function FollowButton({
   id,
@@ -19,9 +24,17 @@ export function FollowButton({
   following: boolean;
   className?: string;
 }) {
-  const [on, setOn] = useOptimistic(following);
+  const [cookieOn, setCookieOn] = useState<boolean | null>(null);
+  const effectiveFollowing = cookieOn ?? following;
+  const [on, setOn] = useOptimistic(effectiveFollowing);
   const [, start] = useTransition();
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    const sync = () => setCookieOn(readFollowCookie().includes(id));
+    sync();
+    return subscribeFollowCookies(sync);
+  }, [id]);
 
   useEffect(() => {
     if (!toast) return;
@@ -33,6 +46,8 @@ export function FollowButton({
     start(async () => {
       setOn(!on);
       const now = await toggleFollow(id);
+      setCookieOn(now);
+      notifyFollowUpdated();
       setToast(now ? `กำลังติดตาม ${name}` : `เลิกติดตาม ${name} แล้ว`);
     });
   }

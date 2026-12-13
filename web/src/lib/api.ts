@@ -130,13 +130,29 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export async function fetchAnnouncementsRaw(query: string): Promise<Page> {
+  return get<Page>(`/api/announcements?${query}`);
+}
+
+export async function fetchMetaRaw(): Promise<Meta> {
+  return get<Meta>("/api/meta");
+}
+
+export async function fetchStatsRaw(): Promise<Stats> {
+  return get<Stats>("/api/stats");
+}
+
+export async function fetchTagsRaw(): Promise<{ tag: string; count: number }[]> {
+  return get<{ tag: string; count: number }[]>("/api/tags?limit=40");
+}
+
 // Announcements change at most once an hour (the collector's interval), so caching up to
 // 30m (24h expire) and revalidating via tag keeps pages fast even if the API sleeps.
 export async function getAnnouncements(query: string): Promise<Page> {
   "use cache";
   cacheLife(API_CACHE);
   cacheTag("announcements");
-  return get<Page>(`/api/announcements?${query}`);
+  return fetchAnnouncementsRaw(query);
 }
 
 export async function getAnnouncement(
@@ -157,21 +173,21 @@ export async function getMeta(): Promise<Meta> {
   "use cache";
   cacheLife(API_CACHE);
   cacheTag("announcements");
-  return get<Meta>("/api/meta");
+  return fetchMetaRaw();
 }
 
 export async function getStats(): Promise<Stats> {
   "use cache";
   cacheLife(API_CACHE);
   cacheTag("announcements");
-  return get<Stats>("/api/stats");
+  return fetchStatsRaw();
 }
 
 export async function getTags(): Promise<{ tag: string; count: number }[]> {
   "use cache";
   cacheLife(API_CACHE);
   cacheTag("announcements");
-  return get<{ tag: string; count: number }[]>("/api/tags?limit=40");
+  return fetchTagsRaw();
 }
 
 async function resolveSnapshotUrl(): Promise<string | null> {

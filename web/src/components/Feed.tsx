@@ -25,6 +25,7 @@ import { RemindSlot } from "@/components/RemindButton";
 import { CalendarIcon, ShareRow } from "@/components/ShareRow";
 import { TagLinks } from "@/components/TagLinks";
 import type { Announcement } from "@/lib/api";
+import { useFollowCookie, useTodayBangkok } from "@/lib/follow-client";
 import { daysLeft, thDate, tidyWrap } from "@/lib/format";
 import { googleCalendarUrl, safeHttpUrl } from "@/lib/share";
 
@@ -46,10 +47,10 @@ function usePreview(): Ctx {
 
 /** One quick-preview drawer for everything inside. Without JS every card is a plain link. */
 export function PreviewProvider({
-  today,
+  today: initialToday,
   majors,
   q,
-  followed,
+  followed: initialFollowed,
   children,
 }: {
   today: string;
@@ -59,6 +60,8 @@ export function PreviewProvider({
   children: React.ReactNode;
 }) {
   const [current, setCurrent] = useState<Announcement | null>(null);
+  const today = useTodayBangkok(initialToday);
+  const followed = useFollowCookie(initialFollowed);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -294,6 +297,8 @@ export function ClosingHero({
         </div>
         <Link
           href="/?status=closing&sort=deadline"
+          rel="nofollow"
+          prefetch={false}
           className="inline-flex min-h-11 items-center text-sm font-medium whitespace-nowrap text-brand hover:underline"
         >
           ดูทั้งหมด →

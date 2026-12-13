@@ -173,6 +173,8 @@ export function SearchPicker({
                   <li key={i.href}>
                     <Link
                       href={i.href}
+                      rel="nofollow"
+                      prefetch={false}
                       onClick={close}
                       aria-current={i.active ? "page" : undefined}
                       className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${

@@ -99,6 +99,8 @@ export function CategoryTabs() {
           <Link
             key={c.id || "all"}
             href={hrefWith(base, { category: c.id || null })}
+            rel={c.id ? "nofollow" : undefined}
+            prefetch={c.id ? false : undefined}
             aria-current={on ? "page" : undefined}
             className={`relative inline-flex min-h-11 shrink-0 snap-start items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
               on

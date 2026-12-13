@@ -1,8 +1,8 @@
-import Link from "next/link";
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife, cacheTag } from "next/cache";
+import Link from "next/link";
 import { Suspense } from "react";
-import { getStats } from "@/lib/api";
+import { fetchStatsRaw, getSnapshotFallback } from "@/lib/api";
 import { safeHttpUrl } from "@/lib/share";
 
 export const metadata: Metadata = { title: "แหล่งข้อมูลและวิธีทำงาน" };
@@ -84,13 +84,21 @@ export default function SourcesPage() {
 }
 
 async function SourceTable() {
-  await connection(); // source health is live data; never bake it into the build
-  let stats;
-  try {
-    stats = await getStats();
-  } catch {
+  "use cache";
+  cacheTag("announcements");
+
+  const apiStats = await fetchStatsRaw().catch(() => null);
+  const stats =
+    apiStats ?? (await getSnapshotFallback().catch(() => null))?.stats ?? null;
+  if (!stats) {
+    cacheLife({ stale: 0, revalidate: 60, expire: 300 });
     return <p className="mt-4 text-muted">เชื่อมต่อ API ไม่ได้ในขณะนี้</p>;
   }
+  cacheLife(
+    apiStats
+      ? { stale: 300, revalidate: 1800, expire: 86400 }
+      : { stale: 60, revalidate: 300, expire: 86400 },
+  );
   const fmt = new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
     timeStyle: "short",
