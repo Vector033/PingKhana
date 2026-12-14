@@ -52,5 +52,10 @@ export function hrefWith(
   const qs = new URLSearchParams(
     Object.entries(next).filter((e): e is [string, string] => Boolean(e[1])),
   ).toString();
-  return qs ? `${base}?${qs}` : base;
+  if (!qs) return base;
+  // Route filtered navigations directly to /filter or /news/filter so Next.js client
+  // navigation transitions out of the CDN-cached static "/" and "/news" pages.
+  const target =
+    base === "/" ? "/filter" : base === "/news" ? "/news/filter" : base;
+  return `${target}?${qs}`;
 }

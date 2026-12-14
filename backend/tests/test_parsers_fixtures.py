@@ -25,7 +25,6 @@ def html(name: str) -> str:
 @pytest.mark.parametrize(
     ("sid", "count", "url_part", "has_dates"),
     [
-        ("cs_cmu", 15, "https://www.cs.science.cmu.ac.th/20", True),
         ("sci_cmu", 8, "https://www.science.cmu.ac.th/2022/news-detail.php?id=", True),
         ("sdd_cmu", 20, "https://sdd.oop.cmu.ac.th/cmuNewsItem/", False),
         ("cmu_jobs", 20, "https://www.cmu.ac.th/th/article/", True),
@@ -47,18 +46,41 @@ def test_list_pages(sid: str, count: int, url_part: str, has_dates: bool) -> Non
         assert all(i.published_on and i.published_on <= TODAY for i in items)
 
 
-def test_cs_dates_come_from_url_and_titles_are_thai() -> None:
+def test_cs_json_feed_parses_newest_first_with_body_and_image() -> None:
     cfg = SOURCES["cs_cmu"]
-    first = parse_list(html("cs_cmu_list"), cfg, cfg.url, TODAY)[0]
-    assert first.published_on == date(2026, 8, 3)
-    assert first.title.startswith("เปิดรับสมัครบุคคลเพื่อเข้าศึกษาต่อ")
+    sample = """[
+      {
+        "id": "2026-10-01-1",
+        "title": "ข่าวเก่ากว่า",
+        "date": "2026-10-01",
+        "image": "news/2026/old.jpg",
+        "category_label": "ประชาสัมพันธ์",
+        "content": "<p>รายละเอียดเก่า</p>"
+      },
+      {
+        "id": "2026-12-11-1",
+        "title": "เปิดรับสมัครทุน CS มช. ปิดรับ 20 ธ.ค. 2569",
+        "date": "2026-12-11",
+        "image": "news/2026/2026-12-11-1/poster.jpg",
+        "categories": ["announcement"],
+        "category_label": "ประกาศ",
+        "content": "<div>สมัครภายใน 20 ธ.ค. 2569 <a href='files/guide.pdf'>PDF</a></div>"
+      }
+    ]"""
+    items = parse_list(sample, cfg, cfg.url, TODAY)
+    assert len(items) == 2
+    first = items[0]
+    assert first.url == "https://www.cs.science.cmu.ac.th/news_detail.html?id=2026-12-11-1"
+    assert first.published_on == date(2026, 12, 11)
+    assert first.image == "https://www.cs.science.cmu.ac.th/news/2026/2026-12-11-1/poster.jpg"
+    assert "สมัครภายใน 20 ธ.ค. 2569" in first.body
+    assert first.attachment == "https://www.cs.science.cmu.ac.th/files/guide.pdf"
+    assert "ประกาศ" in first.categories
 
 
 @pytest.mark.parametrize(
     ("page", "title_start", "category", "deadline"),
     [
-        ("cs_cmu_detail_1", "เปิดรับสมัครบุคคลเพื่อเข้าศึกษาต่อ", None, date(2026, 10, 8)),
-        ("cs_cmu_detail_2", "ท้าประลองโค้ดดิ้ง", Category.ACTIVITY, date(2026, 7, 12)),
         ("sci_cmu_detail_1", "ขอเชิญชวนชาวคณะวิทยาศาสตร์", None, date(2026, 10, 29)),
         ("sdd_cmu_detail_1", "รับสมัครทุนการศึกษา มช.", Category.SCHOLARSHIP, date(2024, 4, 12)),
         ("cmu_jobs_detail_1", "CMUBS ขยายเวลารับสมัคร", Category.JOB, date(2026, 11, 30)),

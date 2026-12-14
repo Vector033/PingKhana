@@ -28,7 +28,7 @@ class SourceConfig(BaseModel):
     url: str
     # social_feed: a public bridge (e.g. RSSHub) turning a Facebook page or Instagram account
     # into RSS / JSON Feed. The social site itself is never fetched; posts pass the gate.
-    kind: Literal["html", "rss", "social_feed"] = "html"
+    kind: Literal["html", "rss", "social_feed", "json"] = "html"
     # facebook | instagram for social feeds; empty means web / rss from `kind`.
     platform: str | None = None
     enabled: bool = True
@@ -46,8 +46,10 @@ class SourceConfig(BaseModel):
     pack: Literal["student", "teacher", "career", "general"] = "student"
     # Institution shown in the website's organisation picker; None for independent sites.
     org: str | None = None
-    # Page to show people; for feeds `url` is the XML feed itself.
+    # Page to show people; for feeds `url` is the XML/JSON feed itself.
     homepage: str | None = None
+    # For `kind: json`: URL template using `{id}` when items omit a direct `url` field.
+    item_url_template: str | None = None
     # RSS items whose <category> contains one of these are skipped (procurement reports etc.)
     skip_categories: list[str] = []
     # Shown to the admin, e.g. why a source is switched off.

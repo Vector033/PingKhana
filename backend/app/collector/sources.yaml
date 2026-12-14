@@ -7,16 +7,10 @@ sources:
   - id: cs_cmu
     name: ภาควิชาวิทยาการคอมพิวเตอร์ มช.
     org: มช.
-    url: https://www.cs.science.cmu.ac.th/
-    listing:
-      item: article.eael-grid-post
-      link: h2.eael-entry-title a
-    detail:
-      content: div.colibri-post-content
-      title: title
-    date_from_url: /(?P<y>\d{4})/(?P<m>\d{2})/(?P<d>\d{2})/
-    title_strip_suffix: "– Computer Science"
-    link_must_contain: [cs.science.cmu.ac.th/20]
+    kind: json
+    url: https://www.cs.science.cmu.ac.th/news/news.json
+    homepage: https://www.cs.science.cmu.ac.th/
+    item_url_template: https://www.cs.science.cmu.ac.th/news_detail.html?id={id}
 
   - id: sci_cmu
     name: คณะวิทยาศาสตร์ มช.

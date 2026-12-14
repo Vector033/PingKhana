@@ -4,7 +4,7 @@ import type { Announcement } from "@/lib/api";
 /** "#tag" links to every post with that tag (news tags open /news). */
 export function TagLinks({ a }: { a: Announcement }) {
   if (!a.tags?.length) return null;
-  const base = a.category === "general" ? "/news" : "/";
+  const base = a.category === "general" ? "/news/filter" : "/filter";
   return (
     <ul aria-label="แท็ก" className="flex flex-wrap gap-1.5">
       {a.tags.map((t) => (

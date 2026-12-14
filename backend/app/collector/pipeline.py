@@ -136,9 +136,11 @@ async def collect_source(
                 # Title changed on the list (e.g. "ขยายเวลา"): re-read the page.
             if fetched_details >= cfg.max_new_per_run:
                 break
-            if social:
-                # The bridge already carries the whole caption; never fetch the social site.
-                detail = Detail(item.title, item.body, item.published_on, item.image)
+            if social or cfg.kind == "json":
+                # Social bridges and JSON feeds already carry the full post body; skip detail fetch.
+                detail = Detail(
+                    item.title, item.body, item.published_on, item.image, item.attachment
+                )
             else:
                 try:
                     dpage = await fetcher.get(item.url)

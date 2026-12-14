@@ -17,14 +17,15 @@ function hrefWith(
     else next.delete(k);
   }
   const qs = next.toString();
-  return qs ? `/?${qs}` : "/";
+  return qs ? `/filter?${qs}` : "/";
 }
 
 export function HeaderSearch({ className = "" }: { className?: string }) {
   const params = useSearchParams();
   const path = usePathname();
-  const onHome = path === "/" || path === "/news";
-  const action = path === "/news" ? "/news" : "/";
+  const onNews = path === "/news" || path === "/news/filter";
+  const onHome = path === "/" || path === "/filter" || onNews;
+  const action = onNews ? "/news/filter" : "/filter";
   const keep = onHome
     ? [...params.entries()].filter(([k]) => k !== "q" && k !== "page")
     : [];
@@ -71,7 +72,8 @@ export function HeaderSearch({ className = "" }: { className?: string }) {
 export function CategoryTabs() {
   const params = useSearchParams();
   const path = usePathname();
-  const onHome = path === "/";
+  const onHome = path === "/" || path === "/filter";
+  const onNews = path === "/news" || path === "/news/filter";
   const active = onHome ? (params.get("category") ?? "") : null;
   const base = onHome ? params : new URLSearchParams();
   const nav = useRef<HTMLElement>(null);
@@ -123,9 +125,9 @@ export function CategoryTabs() {
       <span aria-hidden className="mx-1.5 my-3 w-px shrink-0 bg-line-strong" />
       <Link
         href="/news"
-        aria-current={path === "/news" ? "page" : undefined}
+        aria-current={onNews ? "page" : undefined}
         className={`relative inline-flex min-h-11 shrink-0 snap-start items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-95 ${
-          path === "/news"
+          onNews
             ? "bg-brand-soft/80 font-semibold text-brand"
             : "text-muted hover:bg-surface-2/80 hover:text-fg"
         }`}

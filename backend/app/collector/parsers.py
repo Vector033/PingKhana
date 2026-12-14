@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
 from email.utils import parsedate_to_datetime
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import quote, urldefrag, urljoin
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
@@ -93,6 +93,8 @@ def parse_list(html: str, cfg: SourceConfig, base_url: str, today: date) -> list
         return parse_rss(html, base_url)
     if cfg.kind == "social_feed":
         return parse_social(html, base_url)
+    if cfg.kind == "json":
+        return parse_json_list(html, cfg, base_url)
     assert cfg.listing is not None
     tree = HTMLParser(html)
     items: list[ListItem] = []
@@ -306,4 +308,57 @@ def parse_social(text: str, base_url: str = "") -> list[ListItem]:
             items.append(ListItem(url, title, published, image, [], body))
     if not items:
         raise ParseError("social feed has no posts")
+    return items
+
+
+def parse_json_list(text: str, cfg: SourceConfig, base_url: str = "") -> list[ListItem]:
+    """Static JSON news list (e.g. CS CMU's `news/news.json`), newest first."""
+    raw = text.lstrip(LEADING_JUNK)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ParseError(f"invalid json feed: {e}") from e
+    rows = parsed if isinstance(parsed, list) else parsed.get("items", [])
+    if not isinstance(rows, list):
+        raise ParseError("json feed has no list of items")
+    site_base = cfg.homepage or base_url
+    items: list[ListItem] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = clean_text(str(row.get("title") or ""))
+        item_url = str(row.get("url") or "").strip()
+        if not item_url and cfg.item_url_template and row.get("id") is not None:
+            item_url = cfg.item_url_template.format(id=quote(str(row["id"]), safe=""))
+        if not item_url or not title:
+            continue
+        url = canonical_url(item_url, site_base)
+        if url in seen:
+            continue
+        seen.add(url)
+        published = None
+        if raw_date := str(row.get("date") or row.get("published_on") or "").strip():
+            try:
+                published = date.fromisoformat(raw_date[:10])
+            except ValueError:
+                pass
+        img_raw = str(row.get("image") or "").strip()
+        image = (
+            _https(canonical_url(img_raw, site_base))
+            if img_raw and not _NOT_A_PHOTO.search(img_raw)
+            else None
+        )
+        content_html = str(row.get("content") or row.get("description") or "")
+        body = clean_text(HTMLParser(content_html).text(separator="\n")) if content_html else ""
+        attachment = first_pdf(content_html, url) if content_html else None
+        raw_cats = row.get("categories")
+        cats = [clean_text(str(c)) for c in raw_cats if c] if isinstance(raw_cats, list) else []
+        if cat_label := clean_text(str(row.get("category_label") or "")):
+            if cat_label not in cats:
+                cats.append(cat_label)
+        items.append(ListItem(url, title, published, image, cats, body, attachment))
+    if not items:
+        raise ParseError("json feed has no items")
+    items.sort(key=lambda i: i.published_on or date.min, reverse=True)
     return items

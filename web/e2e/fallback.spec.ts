@@ -22,6 +22,9 @@ function freePort(): Promise<number> {
 }
 
 function sampleSnapshot() {
+  const futureDeadline = new Date(Date.now() + 7 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   return {
     generated_at: "2026-12-12T10:30:00+07:00",
     open: {
@@ -35,7 +38,7 @@ function sampleSnapshot() {
           category: "scholarship",
           category_th: "ทุน",
           summary_th: "ทุนการศึกษาจาก snapshot สำรอง",
-          deadline: "2026-12-20",
+          deadline: futureDeadline,
           deadline_text: "20 ธ.ค. 69",
           eligible_years: null,
           eligible_majors: null,
@@ -177,7 +180,8 @@ test("API 500 falls back to snapshot with degraded banner and clean responsive l
     });
     expect(badSchema.status()).toBe(422);
 
-    await page.goto(srv.baseUrl);
+    // Hit /filter (dynamic SSR route) so build-time prerendered "/" HTML does not mask the live 500.
+    await page.goto(`${srv.baseUrl}/filter`);
     await expect(page.getByText(/ระบบหลักตอบช้าชั่วคราว/)).toBeVisible();
     await expect(page.getByRole("button", { name: "อัปเดตล่าสุด" })).toBeVisible();
     await expect(
@@ -193,7 +197,7 @@ test("API 500 falls back to snapshot with degraded banner and clean responsive l
     }
 
     // Filter with no match in snapshot renders retry UI + LINE OA link
-    await page.goto(`${srv.baseUrl}/?q=ไม่มีคำนี้ในสแนปช็อต`);
+    await page.goto(`${srv.baseUrl}/filter?q=ไม่มีคำนี้ในสแนปช็อต`);
     await expect(page.getByText("ตอนนี้ดึงรายการประกาศไม่สำเร็จ")).toBeVisible();
     await expect(page.getByRole("button", { name: "ลองโหลดใหม่" })).toBeVisible();
     await expect(page.getByRole("link", { name: /@524osura/ })).toHaveAttribute(
@@ -211,7 +215,7 @@ test("API 500 without snapshot renders retry UI and LINE OA link without overflo
   test.setTimeout(60_000);
   const srv = await startMockServers(false);
   try {
-    await page.goto(srv.baseUrl);
+    await page.goto(`${srv.baseUrl}/filter`);
     await expect(page.getByText("ตอนนี้ดึงรายการประกาศไม่สำเร็จ")).toBeVisible();
     await expect(page.getByRole("button", { name: "ลองโหลดใหม่" })).toBeVisible();
     await expect(page.getByRole("link", { name: /@524osura/ })).toHaveAttribute(

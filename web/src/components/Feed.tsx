@@ -296,7 +296,7 @@ export function ClosingHero({
           )}
         </div>
         <Link
-          href="/?status=closing&sort=deadline"
+          href="/filter?status=closing&sort=deadline"
           rel="nofollow"
           prefetch={false}
           className="inline-flex min-h-11 items-center text-sm font-medium whitespace-nowrap text-brand hover:underline"
