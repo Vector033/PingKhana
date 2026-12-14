@@ -84,6 +84,30 @@ async def test_prune_old_data(session) -> None:
         title="ทุนปิดไม่นาน",
         deadline=now.date() - timedelta(days=30),
     )
+    old_undated = await f.announcement(
+        session,
+        title="ข่าวเก่าไม่มีวันปิดรับ",
+        category=Category.GENERAL,
+        deadline=None,
+    )
+    old_undated.first_seen_at = now - timedelta(days=181)
+    old_undated.last_seen_at = now - timedelta(days=1)
+
+    unseen_year = await f.announcement(
+        session,
+        title="ข่าวหายไปเกินปี",
+        deadline=now.date() - timedelta(days=400),
+    )
+    unseen_year.first_seen_at = now - timedelta(days=420)
+    unseen_year.last_seen_at = now - timedelta(days=366)
+
+    dup_child = await f.announcement(
+        session,
+        title="โพสต์ซ้ำของข่าวหายไปเกินปี",
+        deadline=now.date() + timedelta(days=5),
+    )
+    dup_child.duplicate_of_id = unseen_year.id
+
     open_ann = await f.announcement(
         session,
         title="ทุนยังเปิด",
@@ -92,16 +116,25 @@ async def test_prune_old_data(session) -> None:
     await session.commit()
     new_run_id, new_del_id = new_run.id, new_delivery.id
     old_id, recent_id, open_id = old_closed.id, recent_closed.id, open_ann.id
+    old_undated_id, unseen_id, dup_child_id = old_undated.id, unseen_year.id, dup_child.id
 
     res = await jobs.prune_old_data()
-    assert res == {"fetch_runs_deleted": 1, "deliveries_deleted": 1, "bodies_pruned": 1}
+    assert res == {
+        "fetch_runs_deleted": 1,
+        "deliveries_deleted": 1,
+        "bodies_pruned": 2,
+        "announcements_deleted": 1,
+    }
 
     session.expire_all()
     assert [r.id for r in (await session.scalars(select(FetchRun))).all()] == [new_run_id]
     assert [d.id for d in (await session.scalars(select(Delivery))).all()] == [new_del_id]
     assert (await session.get(Announcement, old_id)).body_text == ""
+    assert (await session.get(Announcement, old_undated_id)).body_text == ""
     assert (await session.get(Announcement, recent_id)).body_text != ""
     assert (await session.get(Announcement, open_id)).body_text != ""
+    assert await session.get(Announcement, unseen_id) is None
+    assert (await session.get(Announcement, dup_child_id)).duplicate_of_id is None
 
 
 async def test_publish_snapshot_skips_when_unconfigured(monkeypatch) -> None:

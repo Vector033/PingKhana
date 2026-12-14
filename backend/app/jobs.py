@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 
 import httpx
-from sqlalchemy import delete, update
+from sqlalchemy import and_, delete, or_, select, update
 
 from app import notify
 from app.collector.dedupe import merge_duplicates
@@ -69,8 +69,10 @@ async def send() -> dict:
 
 
 async def prune_old_data() -> dict[str, int]:
-    """Delete aged fetch logs/deliveries and trim body_text on long-closed announcements."""
+    """Delete aged logs/deliveries, trim old body_text, and remove posts unseen for 1+ year."""
     now = datetime.now(tz=BANGKOK)
+    cutoff_180d = now - timedelta(days=180)
+    cutoff_365d = now - timedelta(days=365)
     async with SessionLocal() as s:
         runs = await s.execute(
             delete(FetchRun).where(FetchRun.started_at < now - timedelta(days=30))
@@ -78,12 +80,34 @@ async def prune_old_data() -> dict[str, int]:
         deliveries = await s.execute(
             delete(Delivery).where(Delivery.created_at < now - timedelta(days=90))
         )
+        stale_ids = select(Announcement.id).where(
+            Announcement.last_seen_at < cutoff_365d,
+            or_(
+                Announcement.deadline.is_(None),
+                Announcement.deadline < now.date() - timedelta(days=365),
+            ),
+        )
+        # Clear self-referential duplicate links before deleting aged rows to avoid FK errors.
+        await s.execute(
+            update(Announcement)
+            .where(Announcement.duplicate_of_id.in_(stale_ids))
+            .values(duplicate_of_id=None)
+        )
+        deleted_anns = await s.execute(delete(Announcement).where(Announcement.id.in_(stale_ids)))
         bodies = await s.execute(
             update(Announcement)
             .where(
-                Announcement.deadline.is_not(None),
-                Announcement.deadline < now.date() - timedelta(days=180),
                 Announcement.body_text != "",
+                or_(
+                    and_(
+                        Announcement.deadline.is_not(None),
+                        Announcement.deadline < now.date() - timedelta(days=180),
+                    ),
+                    and_(
+                        Announcement.deadline.is_(None),
+                        Announcement.first_seen_at < cutoff_180d,
+                    ),
+                ),
             )
             .values(body_text="")
         )
@@ -92,6 +116,7 @@ async def prune_old_data() -> dict[str, int]:
         "fetch_runs_deleted": runs.rowcount or 0,
         "deliveries_deleted": deliveries.rowcount or 0,
         "bodies_pruned": bodies.rowcount or 0,
+        "announcements_deleted": deleted_anns.rowcount or 0,
     }
 
 
