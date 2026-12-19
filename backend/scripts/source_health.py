@@ -1,8 +1,8 @@
-"""Exit 1 when a source has not been read for 6 hours, or has failed 3 runs in a row.
+"""Exit 1 when a source has not been read for 10 hours, or has failed 3 runs in a row.
 
     python -m scripts.source_health https://pingkhana-api.onrender.com   (from backend/)
 
-Run every few hours by .github/workflows/source-health.yml; a failed run makes GitHub email the
+Run twice daily by .github/workflows/source-health.yml; a failed run makes GitHub email the
 repo owner. Only reads the public /api/stats, and uses the standard library only.
 """
 
@@ -11,7 +11,7 @@ import sys
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
-MAX_AGE = timedelta(hours=6)
+MAX_AGE = timedelta(hours=10)
 
 
 def stale_sources(sources: list[dict], now: datetime) -> list[str]:
@@ -31,10 +31,10 @@ def main(api: str) -> int:
         sources = json.load(r)["sources"]
     bad = stale_sources(sources, datetime.now(UTC))
     if bad:
-        print("Sources not read in 6 hours or failing:")
+        print("Sources not read in 10 hours or failing:")
         print("\n".join(bad))
         return 1
-    print(f"all {len(sources)} sources read in the last 6 hours")
+    print(f"all {len(sources)} sources read in the last 10 hours")
     return 0
 
 

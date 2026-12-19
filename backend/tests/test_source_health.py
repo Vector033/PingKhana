@@ -8,7 +8,8 @@ NOW = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 def test_flags_old_and_failing_sources_only() -> None:
     sources = [
         {"id": "fresh", "healthy": True, "last_success_at": "2026-11-14T10:30:00.123456Z"},
-        {"id": "old", "healthy": True, "last_success_at": "2026-11-14T05:59:00Z"},
+        {"id": "overnight_ok", "healthy": True, "last_success_at": "2026-11-14T05:00:00Z"},
+        {"id": "old", "healthy": True, "last_success_at": "2026-11-14T01:59:00Z"},
         {
             "id": "failing",
             "healthy": False,
