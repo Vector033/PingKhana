@@ -207,7 +207,7 @@ export async function dbListAnnouncements(query: string): Promise<Page> {
       .filter(Boolean)
       .slice(0, 30);
     if (wanted.length > 0) {
-      conds.push(`a.tags && ${add(wanted)}::text[]`);
+      conds.push(`a.tags::text[] && ${add(wanted)}::text[]`);
     }
   }
   if (sourcesParam) {

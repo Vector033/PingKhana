@@ -148,6 +148,8 @@ sources:
     kind: rss
     url: https://www.krupatom.com/feed/
     homepage: https://www.krupatom.com/
+    enabled: false
+    note: Cloudflare บล็อก IP ต่างประเทศ (403 บน robots.txt จาก GitHub Actions)
     pack: teacher
 
   # The ministry's own news blog (ข่าว ศธ. 360 องศา), same posts as moe.go.th but hosted on

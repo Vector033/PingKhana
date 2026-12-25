@@ -132,6 +132,7 @@ async function startMockServers(serveSnapshot: boolean) {
       cwd: process.cwd(),
       env: {
         ...process.env,
+        DATABASE_URL: "",
         API_URL: mockUrl,
         NEXT_PUBLIC_API_URL: mockUrl,
         SNAPSHOT_BLOB_URL: serveSnapshot ? `${mockUrl}/snapshot.json` : "",
