@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ListingContent } from "@/components/ListingContent";
-import { API } from "@/lib/account";
 import type { Meta, Page } from "@/lib/api";
 import {
   useFollowCookie,
@@ -23,7 +22,7 @@ async function fetchPublicPage(
   signal: AbortSignal,
 ): Promise<Page | null> {
   try {
-    const res = await fetch(`${API}/api/announcements?${query}`, { signal });
+    const res = await fetch(`/api/announcements?${query}`, { signal });
     if (!res.ok) return null;
     return (await res.json()) as Page;
   } catch {

@@ -3,7 +3,7 @@ name: Source health
 # Fails when a source has not been read for 10 hours or has failed 3 runs in a row, so GitHub
 # emails the repo owner (a faculty site changed its layout, blocked us, or went down).
 # Runs twice daily during active Thailand hours (10:41 & 20:41 ICT) to avoid overnight false alarms.
-# Reads the public /api/stats; needs only the repository variable API_URL.
+# Reads directly from Postgres via DATABASE_URL (falls back to API_URL/api/stats if unset).
 
 on:
   schedule:
@@ -13,12 +13,14 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    if: ${{ vars.API_URL != '' }}
+    if: ${{ secrets.DATABASE_URL != '' || vars.API_URL != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install asyncpg
+        run: pip install asyncpg
       - name: Probe CMU reachability from GitHub runner (manual dispatch only)
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
@@ -28,4 +30,6 @@ jobs:
           done
       - name: Every source read in the last 10 hours
         working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m scripts.source_health "${{ vars.API_URL }}"

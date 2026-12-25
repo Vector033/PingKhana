@@ -28,7 +28,7 @@ import { daysLeft, todayBangkok } from "@/lib/format";
 
 export { pickFilters, type Search };
 
-const LISTING_CACHE = { stale: 300, revalidate: 1800, expire: 86400 } as const;
+const LISTING_CACHE = { stale: 600, revalidate: 3600, expire: 86400 } as const;
 
 export async function StatsStrip({ compact = false }: { compact?: boolean }) {
   "use cache";

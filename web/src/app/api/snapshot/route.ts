@@ -1,10 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { put } from "@vercel/blob";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 
 const MAX_BYTES = 2 * 1024 * 1024;
-const BLOB_PATH = "snapshot/latest.json";
 
 function verifySecret(authHeader: string | null, secret: string): boolean {
   if (!authHeader || !authHeader.startsWith("Bearer ") || !secret) return false;
@@ -60,12 +58,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid snapshot payload" }, { status: 422 });
   }
 
-  const blob = await put(BLOB_PATH, raw, {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-  });
   revalidateTag("announcements", "max");
-  return NextResponse.json({ ok: true, url: blob.url });
+  return NextResponse.json({ ok: true, revalidated: true });
 }

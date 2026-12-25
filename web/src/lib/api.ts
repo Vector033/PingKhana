@@ -1,5 +1,12 @@
-import { list } from "@vercel/blob";
 import { cacheLife, cacheTag } from "next/cache";
+import {
+  dbGetAnnouncement,
+  dbGetMeta,
+  dbGetStats,
+  dbGetTags,
+  dbListAnnouncements,
+  hasDatabase,
+} from "@/lib/db";
 
 export type Category =
   "scholarship" | "internship" | "job" | "activity" | "general";
@@ -108,7 +115,7 @@ export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ??
   "http://localhost:8100";
 
-const API_CACHE = { stale: 300, revalidate: 1800, expire: 86400 } as const;
+const API_CACHE = { stale: 600, revalidate: 3600, expire: 86400 } as const;
 const RETRY_STATUS = new Set([502, 503, 504]);
 
 async function fetchWithRetry(url: string): Promise<Response> {
@@ -131,18 +138,22 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export async function fetchAnnouncementsRaw(query: string): Promise<Page> {
+  if (hasDatabase()) return dbListAnnouncements(query);
   return get<Page>(`/api/announcements?${query}`);
 }
 
 export async function fetchMetaRaw(): Promise<Meta> {
+  if (hasDatabase()) return dbGetMeta();
   return get<Meta>("/api/meta");
 }
 
 export async function fetchStatsRaw(): Promise<Stats> {
+  if (hasDatabase()) return dbGetStats();
   return get<Stats>("/api/stats");
 }
 
 export async function fetchTagsRaw(): Promise<{ tag: string; count: number }[]> {
+  if (hasDatabase()) return dbGetTags(40);
   return get<{ tag: string; count: number }[]>("/api/tags?limit=40");
 }
 
@@ -161,6 +172,7 @@ export async function getAnnouncement(
   "use cache";
   cacheLife(API_CACHE);
   cacheTag("announcements");
+  if (hasDatabase()) return dbGetAnnouncement(id);
   const res = await fetchWithRetry(
     `${API_URL}/api/announcements/${encodeURIComponent(id)}`,
   );
@@ -190,24 +202,13 @@ export async function getTags(): Promise<{ tag: string; count: number }[]> {
   return fetchTagsRaw();
 }
 
-async function resolveSnapshotUrl(): Promise<string | null> {
-  if (process.env.SNAPSHOT_BLOB_URL) return process.env.SNAPSHOT_BLOB_URL;
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
-  const { blobs } = await list({ prefix: "snapshot/latest.json", limit: 1 });
-  return (
-    blobs.find((b) => b.pathname === "snapshot/latest.json")?.url ??
-    blobs[0]?.url ??
-    null
-  );
-}
-
 export async function getSnapshotFallback(): Promise<SnapshotData | null> {
   "use cache";
-  cacheLife({ stale: 60, revalidate: 300, expire: 86400 });
+  cacheLife({ stale: 300, revalidate: 1800, expire: 86400 });
   cacheTag("announcements");
+  const url = process.env.SNAPSHOT_BLOB_URL?.trim();
+  if (!url) return null;
   try {
-    const url = await resolveSnapshotUrl();
-    if (!url) return null;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const data = (await res.json()) as Omit<SnapshotData, "stale">;
